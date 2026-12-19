@@ -1,0 +1,17 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "main-window",
+  "description": "Permissões da janela principal. A janela de login SAML (conteúdo do gateway) não recebe nenhuma.",
+  "windows": ["main"],
+  "permissions": [
+    "core:default",
+    "allow-list-profiles",
+    "allow-save-profile",
+    "allow-delete-profile",
+    "allow-trust-certificate",
+    "allow-connect",
+    "allow-disconnect",
+    "allow-get-status",
+    "allow-check-environment"
+  ]
+}

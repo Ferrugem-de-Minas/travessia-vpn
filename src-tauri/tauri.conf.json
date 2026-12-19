@@ -1,0 +1,49 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Travessia",
+  "version": "0.1.1",
+  "identifier": "app.travessia.vpn",
+  "build": {
+    "frontendDist": "../src"
+  },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [
+      {
+        "label": "main",
+        "title": "Travessia",
+        "width": 980,
+        "height": 660,
+        "minWidth": 780,
+        "minHeight": 520,
+        "center": true
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src ipc: http://ipc.localhost"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["deb", "appimage"],
+    "category": "Utility",
+    "shortDescription": "Cliente para SSL VPN FortiGate com login SAML",
+    "longDescription": "Travessia conecta a gateways SSL VPN da Fortinet (FortiGate) com login SAML/SSO, usando o openfortivpn para o túnel.",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.png"
+    ],
+    "linux": {
+      "deb": {
+        "depends": ["openfortivpn", "pkexec | policykit-1"],
+        "files": {
+          "/usr/lib/travessia-vpn/travessia-helper": "../packaging/travessia-helper",
+          "/usr/share/polkit-1/actions/app.travessia.vpn.policy": "../packaging/app.travessia.vpn.policy"
+        },
+        "postInstallScript": "../packaging/postinst.sh"
+      }
+    }
+  }
+}

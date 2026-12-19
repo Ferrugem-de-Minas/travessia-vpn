@@ -1,0 +1,155 @@
+#!/bin/bash
+# travessia-helper: a única parte do Travessia que roda como root (via pkexec).
+#
+# Uso (o app chama assim):
+#   pkexec /usr/lib/travessia-vpn/travessia-helper connect \
+#       --host vpn.exemplo.com --port 443 [--realm R] \
+#       [--trusted-cert <sha256>]... [--no-dns] [--no-routes]
+#
+# Protocolo pela entrada padrão:
+#   1ª linha: o cookie SVPNCOOKIE (nunca vai na linha de comando, para não aparecer no ps).
+#   Depois: a entrada fica aberta como canal de controle. Uma linha "stop" ou o fim da
+#   entrada (o app fechou ou travou) derruba o túnel.
+#
+# Todos os argumentos são validados aqui, porque este script roda com root.
+
+set -u
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+umask 077
+
+die() { echo "travessia-helper: $*" >&2; exit 2; }
+
+[ "$(id -u)" -eq 0 ] || die "precisa rodar como root (via pkexec)."
+[ "${1:-}" = "connect" ] || die "comando desconhecido. Use: connect --host H --port P ..."
+shift
+
+host=""; port="443"; realm=""; set_dns=1; set_routes=1
+certs=()
+
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --host)          host="${2:-}"; shift 2 ;;
+        --port)          port="${2:-}"; shift 2 ;;
+        --realm)         realm="${2:-}"; shift 2 ;;
+        --trusted-cert)  certs+=("${2:-}"); shift 2 ;;
+        --no-dns)        set_dns=0; shift ;;
+        --no-routes)     set_routes=0; shift ;;
+        *) die "opção não permitida: $1" ;;
+    esac
+done
+
+# Tamanhos são checados à parte: no bash, uma repetição limitada como {1,4096} numa regex
+# faz o regcomp alocar centenas de MB, que ficariam presos enquanto a VPN estiver ativa.
+[ "${#host}" -le 253 ] && [[ "$host" =~ ^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$ ]] || die "host inválido."
+[ "${#port}" -le 5 ] && [[ "$port" =~ ^[0-9]+$ ]] && [ "$port" -ge 1 ] && [ "$port" -le 65535 ] || die "porta inválida."
+[ -z "$realm" ] || { [ "${#realm}" -le 64 ] && [[ "$realm" =~ ^[A-Za-z0-9._@-]+$ ]]; } || die "realm inválido."
+for c in "${certs[@]+"${certs[@]}"}"; do
+    [ "${#c}" -eq 64 ] && [[ "$c" =~ ^[0-9a-f]+$ ]] || die "impressão digital de certificado inválida."
+done
+
+OFV="$(command -v openfortivpn)" || die "openfortivpn não está instalado (sudo apt install openfortivpn)."
+
+# Lê o cookie (primeira linha), com limite de tempo.
+IFS= read -r -t 30 cookie || die "não recebi o cookie de sessão."
+cookie="${cookie#SVPNCOOKIE=}"
+[ "${#cookie}" -le 4096 ] && [[ "$cookie" =~ ^[A-Za-z0-9%+/=._~:-]+$ ]] || die "cookie de sessão em formato inesperado."
+
+# DNS: no Ubuntu com systemd-resolved, o openfortivpn reescreveria /etc/resolv.conf por cima
+# do resolvedor local. Nesse caso desligamos isso nele e entregamos os servidores DNS da VPN
+# ao systemd-resolved (resolvectl) para a interface ppp, que some sozinha ao desconectar.
+dns_mode="off"
+if [ "$set_dns" -eq 1 ]; then
+    if command -v resolvectl >/dev/null 2>&1 && [ -e /run/systemd/resolve/stub-resolv.conf ] \
+       && systemctl is-active --quiet systemd-resolved 2>/dev/null; then
+        dns_mode="resolved"
+    else
+        dns_mode="openfortivpn"
+    fi
+fi
+
+args=("$host:$port" --cookie-on-stdin "--set-routes=$set_routes")
+case "$dns_mode" in
+    resolved)     args+=(--set-dns=0 --pppd-no-peerdns) ;;
+    openfortivpn) args+=(--set-dns=1) ;;
+    *)            args+=(--set-dns=0 --pppd-no-peerdns) ;;
+esac
+[ -n "$realm" ] && args+=("--realm=$realm")
+for c in "${certs[@]+"${certs[@]}"}"; do args+=("--trusted-cert=$c"); done
+
+# pppd 2.5 (Ubuntu 24.04 em diante) exige ipcp-accept-remote; versões antigas quebram com ele.
+pppd_ver="$(pppd --version 2>&1 | grep -oE '[0-9]+\.[0-9]+' | head -n1)"
+case "$pppd_ver" in
+    2.[5-9]*|[3-9].*) args+=("--pppd-accept-remote=1") ;;
+esac
+
+# Repassa a saída do openfortivpn para o app e, no modo "resolved", configura o DNS
+# quando aparecerem os endereços e a interface.
+filter_output() {
+    local re_addr='Got addresses: \[([0-9.]+)\], ns \[([0-9.]+), ([0-9.]+)(\], ns_suffix \[([^]]*))?\]'
+    local re_if='Interface (ppp[0-9]+) is UP'
+    local ns=() doms=() iface="" applied=0 line d
+    while IFS= read -r line; do
+        printf '%s\n' "$line"
+        [ "$dns_mode" = "resolved" ] || continue
+        if [[ "$line" =~ $re_addr ]]; then
+            ns=()
+            for d in "${BASH_REMATCH[2]}" "${BASH_REMATCH[3]}"; do
+                [ "$d" != "0.0.0.0" ] && ns+=("$d")
+            done
+            doms=()
+            for d in $(printf '%s' "${BASH_REMATCH[5]:-}" | tr ';, ' '   '); do
+                [ "${#d}" -le 253 ] && [[ "$d" =~ ^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$ ]] && doms+=("$d")
+            done
+        elif [[ "$line" =~ $re_if ]]; then
+            iface="${BASH_REMATCH[1]}"
+        fi
+        if [ "$applied" -eq 0 ] && [ -n "$iface" ] && [ "${#ns[@]}" -gt 0 ]; then
+            applied=1
+            if resolvectl dns "$iface" "${ns[@]}" \
+               && resolvectl domain "$iface" "${doms[@]+"${doms[@]}"}" "~." \
+               && resolvectl default-route "$iface" yes; then
+                echo "travessia-helper: DNS da VPN ativo em $iface (${ns[*]}${doms[*]:+, domínios ${doms[*]}})."
+            else
+                echo "travessia-helper: não consegui configurar o DNS da VPN pelo systemd-resolved." >&2
+            fi
+        fi
+    done
+}
+
+# Guarda a entrada original no descritor 3 para o vigia de controle.
+exec 3<&0
+
+# O cookie vai pelo stdin do openfortivpn (sem quebra de linha, ele lê de uma vez).
+printf '%s' "$cookie" | "$OFV" "${args[@]}" > >(filter_output) 2>&1 &
+ofv_pid=$!
+unset cookie
+
+stop_tunnel() {
+    if kill -0 "$ofv_pid" 2>/dev/null; then
+        kill -TERM "$ofv_pid" 2>/dev/null
+        for _ in $(seq 1 50); do
+            kill -0 "$ofv_pid" 2>/dev/null || return 0
+            sleep 0.2
+        done
+        kill -KILL "$ofv_pid" 2>/dev/null
+    fi
+}
+
+# Vigia: "stop" ou fim da entrada derrubam o túnel.
+(
+    while IFS= read -r line <&3; do
+        [ "$line" = "stop" ] && break
+    done
+    echo "travessia-helper: pedido para desconectar." >&2
+    kill -TERM "$ofv_pid" 2>/dev/null
+) &
+watch_pid=$!
+
+trap 'stop_tunnel; kill "$watch_pid" 2>/dev/null; exit 130' INT TERM HUP
+
+wait "$ofv_pid"
+rc=$?
+# Se o vigia mandou TERM, espera o openfortivpn terminar de limpar rotas e DNS.
+while kill -0 "$ofv_pid" 2>/dev/null; do sleep 0.2; done
+kill "$watch_pid" 2>/dev/null
+exit "$rc"

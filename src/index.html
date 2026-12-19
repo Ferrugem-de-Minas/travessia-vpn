@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Travessia</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <aside class="side">
+    <div class="brand">
+      <svg viewBox="0 0 48 48" class="logo" aria-hidden="true">
+        <rect x="2" y="2" width="44" height="44" rx="12" fill="#1f6f5c"/>
+        <path d="M9 31 Q24 9 39 31" fill="none" stroke="#f4efe6" stroke-width="3.5" stroke-linecap="round"/>
+        <path d="M9 31 H39" stroke="#e9a23b" stroke-width="3.5" stroke-linecap="round"/>
+        <path d="M16 31 V24 M24 31 V20 M32 31 V24" stroke="#f4efe6" stroke-width="2.5" stroke-linecap="round"/>
+      </svg>
+      <div>
+        <div class="brand-name">Travessia</div>
+        <div class="brand-sub">SSL VPN com SAML</div>
+      </div>
+    </div>
+
+    <div class="side-title">Perfis</div>
+    <ul id="profile-list" class="profile-list"></ul>
+    <button id="btn-new" class="ghost wide">+ Novo perfil</button>
+
+    <div id="env-warning" class="env-warning hidden"></div>
+  </aside>
+
+  <main class="main">
+    <section id="empty" class="empty hidden">
+      <h2>Comece criando um perfil</h2>
+      <p>Você vai precisar do endereço do gateway da VPN (o mesmo que usa hoje) e, se a empresa usar, do realm.</p>
+      <button id="btn-empty-new" class="primary">Criar perfil</button>
+    </section>
+
+    <section id="panel" class="panel hidden">
+      <header class="panel-head">
+        <div>
+          <h1 id="p-title">Perfil</h1>
+          <div id="p-host" class="muted"></div>
+        </div>
+        <button id="btn-edit" class="ghost">Editar</button>
+      </header>
+
+      <div class="status-card">
+        <div id="dot" class="dot idle"></div>
+        <div class="status-text">
+          <div id="st-label" class="st-label">Desconectado</div>
+          <div id="st-msg" class="st-msg muted"></div>
+          <div id="st-extra" class="st-extra"></div>
+        </div>
+        <button id="btn-connect" class="primary big">Conectar</button>
+      </div>
+
+      <div id="cert-box" class="cert-box hidden">
+        <div>
+          <strong>Certificado não reconhecido</strong>
+          <p class="muted small">Confira com a TI se esta impressão digital (SHA-256) é a do gateway da empresa antes de confiar.</p>
+          <code id="cert-digest"></code>
+        </div>
+        <button id="btn-trust" class="ghost">Confiar e conectar</button>
+      </div>
+
+      <div class="log-wrap">
+        <div class="log-head">
+          <span>Registro</span>
+          <span class="log-actions">
+            <button id="btn-copy-log" class="link">Copiar</button>
+            <button id="btn-clear-log" class="link">Limpar</button>
+          </span>
+        </div>
+        <pre id="log" class="log"></pre>
+      </div>
+    </section>
+
+    <section id="editor" class="editor hidden">
+      <h1 id="ed-title">Novo perfil</h1>
+      <form id="form" autocomplete="off">
+        <label>Nome do perfil
+          <input name="name" required placeholder="VPN da empresa" />
+        </label>
+        <div class="row">
+          <label class="grow">Gateway
+            <input name="host" required placeholder="vpn.empresa.com.br" spellcheck="false" />
+            <span class="hint">Só o endereço, sem https:// e sem porta.</span>
+          </label>
+          <label class="port">Porta
+            <input name="port" type="number" min="1" max="65535" value="443" required />
+          </label>
+        </div>
+        <label>Realm <span class="opt">(opcional)</span>
+          <input name="realm" placeholder="deixe vazio se não usa" spellcheck="false" />
+        </label>
+
+        <fieldset>
+          <legend>Como fazer o login SAML</legend>
+          <label class="radio">
+            <input type="radio" name="login_mode" value="system" checked />
+            <span><strong>Navegador do sistema</strong> (recomendado). O gateway devolve o login para este computador.</span>
+          </label>
+          <label class="radio">
+            <input type="radio" name="login_mode" value="embedded" />
+            <span><strong>Janela do app</strong>. Use se o navegador terminar o login e nada acontecer.</span>
+          </label>
+        </fieldset>
+
+        <details>
+          <summary>Avançado</summary>
+          <label>Porta de retorno do SAML
+            <input name="saml_port" type="number" min="1024" max="65535" value="8020" />
+            <span class="hint">Tem que ser a mesma configurada no FortiGate (o padrão é 8020).</span>
+          </label>
+          <label class="check"><input type="checkbox" name="set_dns" checked /> Usar o DNS da VPN</label>
+          <label class="check"><input type="checkbox" name="set_routes" checked /> Aplicar as rotas da VPN</label>
+          <label>Certificados confiáveis (SHA-256, um por linha)
+            <textarea name="trusted_certs" rows="3" spellcheck="false" placeholder="só se o gateway usa certificado próprio"></textarea>
+          </label>
+        </details>
+
+        <div id="form-error" class="form-error hidden"></div>
+        <div class="form-actions">
+          <button type="button" id="btn-delete" class="danger hidden">Apagar perfil</button>
+          <span class="spacer"></span>
+          <button type="button" id="btn-cancel" class="ghost">Cancelar</button>
+          <button type="submit" class="primary">Salvar</button>
+        </div>
+      </form>
+    </section>
+  </main>
+
+  <script src="main.js"></script>
+</body>
+</html>
