@@ -1,58 +1,13 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
-  <defs>
-    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#28b08e"/>
-      <stop offset="1" stop-color="#136c58"/>
-    </linearGradient>
-    <linearGradient id="water" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#0f5a4a"/>
-      <stop offset="1" stop-color="#083a30"/>
-    </linearGradient>
-    <radialGradient id="glow" cx="512" cy="660" r="420" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#ffd27a" stop-opacity="0.6"/>
-      <stop offset="0.6" stop-color="#ffd27a" stop-opacity="0.08"/>
-      <stop offset="1" stop-color="#ffd27a" stop-opacity="0"/>
-    </radialGradient>
-    <linearGradient id="sun" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#ffe7ad"/>
-      <stop offset="1" stop-color="#f3a835"/>
-    </linearGradient>
-    <linearGradient id="sunrefl" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#f3a835" stop-opacity="0.85"/>
-      <stop offset="1" stop-color="#f3a835" stop-opacity="0.05"/>
-    </linearGradient>
-    <linearGradient id="stone" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#fdf8ee"/>
-      <stop offset="1" stop-color="#e4d8c4"/>
-    </linearGradient>
-    <clipPath id="tile"><rect width="1024" height="1024" rx="228"/></clipPath>
-  </defs>
-  <g clip-path="url(#tile)">
-    <rect width="1024" height="1024" fill="url(#sky)"/>
-    <rect width="1024" height="1024" fill="url(#glow)"/>
-    <!-- água -->
-    <rect y="660" width="1024" height="364" fill="url(#water)"/>
-    <!-- reflexo do arco iluminado: junto com o arco forma um círculo -->
-    <path d="M298 660 A214 214 0 0 0 726 660 Z" fill="url(#sunrefl)"/>
-    <g stroke="#0b4a3d" stroke-width="14" stroke-linecap="round" opacity="0.9">
-      <path d="M330 730 H694 M372 800 H652 M430 864 H594"/>
-    </g>
-    <!-- luz do outro lado do arco -->
-    <path d="M298 660 A214 214 0 0 1 726 660 Z" fill="url(#sun)"/>
-    <!-- ponte corcunda de pedra, com o vão em arco -->
-    <path fill="url(#stone)" fill-rule="evenodd"
-      d="M-20 520 Q512 250 1044 520 V660 H726 A214 214 0 0 0 298 660 H-20 Z"/>
-    <!-- parapeito -->
-    <path d="M-20 520 Q512 250 1044 520" fill="none" stroke="#fffbf3" stroke-width="44" stroke-linecap="round"/>
-    <path d="M-20 548 Q512 280 1044 548" fill="none" stroke="#d9ccb5" stroke-width="6"/>
-    <!-- aduelas do arco -->
-    <path d="M250 660 A262 262 0 0 1 774 660" fill="none" stroke="#d3c4ab" stroke-width="8"/>
-    <path d="M305 605 L259 592 M327 553 L285 529 M361 509 L327 475 M405 475 L381 433 M457 453 L444 407 M567 453 L580 407 M619 475 L643 433 M663 509 L697 475 M697 553 L739 529 M719 605 L765 592" stroke="#d3c4ab" stroke-width="8" stroke-linecap="round"/>
-    <!-- pedra-chave âmbar -->
-    <path d="M490 446 H534 L540 398 H484 Z" fill="#f2b544"/>
-    <!-- base dos pilares -->
-    <rect x="-20" y="652" width="318" height="16" fill="#c9b99d"/>
-    <rect x="726" y="652" width="318" height="16" fill="#c9b99d"/>
-    <rect width="1024" height="1024" rx="228" fill="none" stroke="#fff" stroke-opacity="0.14" stroke-width="6"/>
-  </g>
-</svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024"><defs>
+<linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#26aa86"/><stop offset="1" stop-color="#1d8166"/></linearGradient>
+<clipPath id="t"><rect width="1024" height="1024" rx="228"/></clipPath></defs>
+<g clip-path="url(#t)"><rect width="1024" height="1024" fill="url(#bg)"/><path d="M-10 850 L150 770 L260 810 L400 720 L540 800 L660 745 L800 815 L1034 760 V1034 H-10 Z" fill="#135745"/>
+<g transform="translate(0 26)">
+<path d="M300 700 A212 212 0 0 1 724 700 Z" fill="#0d3a2e"/>
+<path d="M-10 520 Q512 270 1034 520 V700 H724 A212 212 0 0 0 300 700 H-10 Z" fill="#0d3a2e"/>
+<path d="M-10 520 Q512 270 1034 520" stroke="#0d3a2e" stroke-width="30" fill="none"/>
+<path d="M494 408 H530 L536 368 H488 Z" fill="#0d3a2e"/></g><g>
+<path d="M300 700 A212 212 0 0 1 724 700 Z" fill="#f5b544"/>
+<path d="M-10 520 Q512 270 1034 520 V700 H724 A212 212 0 0 0 300 700 H-10 Z" fill="#fbf1df"/>
+<path d="M-10 520 Q512 270 1034 520" stroke="#fff3cf" stroke-width="30" fill="none"/>
+<path d="M494 408 H530 L536 368 H488 Z" fill="#f5b544"/></g></g></svg>
