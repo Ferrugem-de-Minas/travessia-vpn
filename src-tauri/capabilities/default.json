@@ -2,9 +2,13 @@
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "main-window",
   "description": "Permissões da janela principal. A janela de login SAML (conteúdo do gateway) não recebe nenhuma.",
-  "windows": ["main"],
+  "windows": [
+    "main"
+  ],
   "permissions": [
     "core:default",
+    "dialog:allow-open",
+    "dialog:allow-save",
     "allow-list-profiles",
     "allow-save-profile",
     "allow-delete-profile",
@@ -12,6 +16,14 @@
     "allow-connect",
     "allow-disconnect",
     "allow-get-status",
-    "allow-check-environment"
+    "allow-get-traffic",
+    "allow-saved-secrets",
+    "allow-forget-secrets",
+    "allow-check-environment",
+    "allow-get-settings",
+    "allow-save-settings",
+    "allow-export-profiles",
+    "allow-import-profiles",
+    "allow-app-version"
   ]
 }

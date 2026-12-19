@@ -2,38 +2,54 @@
 # travessia-helper: a única parte do Travessia que roda como root (via pkexec).
 #
 # Uso (o app chama assim):
+#   travessia-helper version            -> imprime a versão do protocolo (roda sem root)
 #   pkexec /usr/lib/travessia-vpn/travessia-helper connect \
-#       --host vpn.exemplo.com --port 443 [--realm R] \
-#       [--trusted-cert <sha256>]... [--no-dns] [--no-routes]
+#       --host vpn.exemplo.com --port 443 [--realm R] [--username U] \
+#       [--trusted-cert <sha256>]... [--no-dns] [--no-routes] \
+#       [--half-internet-routes] [--persistent <segundos>]
 #
-# Protocolo pela entrada padrão:
-#   1ª linha: o cookie SVPNCOOKIE (nunca vai na linha de comando, para não aparecer no ps).
-#   Depois: a entrada fica aberta como canal de controle. Uma linha "stop" ou o fim da
-#   entrada (o app fechou ou travou) derruba o túnel.
+# Protocolo 2, pela entrada padrão:
+#   Uma linha "<nome> <valor em base64>" por segredo e depois uma linha "end".
+#   Nomes: cookie (SVPNCOOKIE do login SAML), password, otp, cert, key (PEM) e pempass.
+#   Segredos nunca vão na linha de comando, para não aparecer no ps. Senha, código e
+#   passphrase vão para um arquivo de configuração do openfortivpn numa pasta só do root
+#   em /run, apagada ao terminar.
+#   Depois do "end", a entrada fica aberta como canal de controle: uma linha "stop" ou o
+#   fim da entrada (o app fechou ou travou) derruba o túnel.
 #
-# Todos os argumentos são validados aqui, porque este script roda com root.
+# Todos os valores são validados aqui, porque este script roda com root.
 
 set -u
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin
 umask 077
 
+PROTOCOL=2
+
 die() { echo "travessia-helper: $*" >&2; exit 2; }
+
+if [ "${1:-}" = "version" ]; then
+    echo "$PROTOCOL"
+    exit 0
+fi
 
 [ "$(id -u)" -eq 0 ] || die "precisa rodar como root (via pkexec)."
 [ "${1:-}" = "connect" ] || die "comando desconhecido. Use: connect --host H --port P ..."
 shift
 
-host=""; port="443"; realm=""; set_dns=1; set_routes=1
+host=""; port="443"; realm=""; username=""; set_dns=1; set_routes=1; half_routes=0; persistent=0
 certs=()
 
 while [ $# -gt 0 ]; do
     case "$1" in
-        --host)          host="${2:-}"; shift 2 ;;
-        --port)          port="${2:-}"; shift 2 ;;
-        --realm)         realm="${2:-}"; shift 2 ;;
-        --trusted-cert)  certs+=("${2:-}"); shift 2 ;;
-        --no-dns)        set_dns=0; shift ;;
-        --no-routes)     set_routes=0; shift ;;
+        --host)                 host="${2:-}"; shift 2 ;;
+        --port)                 port="${2:-}"; shift 2 ;;
+        --realm)                realm="${2:-}"; shift 2 ;;
+        --username)             username="${2:-}"; shift 2 ;;
+        --trusted-cert)         certs+=("${2:-}"); shift 2 ;;
+        --persistent)           persistent="${2:-}"; shift 2 ;;
+        --no-dns)               set_dns=0; shift ;;
+        --no-routes)            set_routes=0; shift ;;
+        --half-internet-routes) half_routes=1; shift ;;
         *) die "opção não permitida: $1" ;;
     esac
 done
@@ -43,16 +59,67 @@ done
 [ "${#host}" -le 253 ] && [[ "$host" =~ ^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$ ]] || die "host inválido."
 [ "${#port}" -le 5 ] && [[ "$port" =~ ^[0-9]+$ ]] && [ "$port" -ge 1 ] && [ "$port" -le 65535 ] || die "porta inválida."
 [ -z "$realm" ] || { [ "${#realm}" -le 64 ] && [[ "$realm" =~ ^[A-Za-z0-9._@-]+$ ]]; } || die "realm inválido."
+# Usuário: letras, números, . _ @ + - e a barra invertida de DOMINIO\usuario.
+user_rest="${username//\\/}"
+[ -z "$username" ] || { [ "${#username}" -le 128 ] && [[ "$user_rest" =~ ^[A-Za-z0-9._@+-]*$ ]]; } || die "usuário inválido."
+[ "${#persistent}" -le 4 ] && [[ "$persistent" =~ ^[0-9]+$ ]] && [ "$persistent" -le 3600 ] || die "intervalo de reconexão inválido."
 for c in "${certs[@]+"${certs[@]}"}"; do
     [ "${#c}" -eq 64 ] && [[ "$c" =~ ^[0-9a-f]+$ ]] || die "impressão digital de certificado inválida."
 done
 
 OFV="$(command -v openfortivpn)" || die "openfortivpn não está instalado (sudo apt install openfortivpn)."
 
-# Lê o cookie (primeira linha), com limite de tempo.
-IFS= read -r -t 30 cookie || die "não recebi o cookie de sessão."
-cookie="${cookie#SVPNCOOKIE=}"
-[ "${#cookie}" -le 4096 ] && [[ "$cookie" =~ ^[A-Za-z0-9%+/=._~:-]+$ ]] || die "cookie de sessão em formato inesperado."
+# Pasta só do root (umask 077) para a configuração e os arquivos do certificado.
+workdir="$(mktemp -d /run/travessia.XXXXXXXX)" || die "não consegui criar a pasta temporária."
+cleanup() { rm -rf -- "$workdir"; }
+trap cleanup EXIT
+conf="$workdir/config"
+: > "$conf"
+
+# Lê os segredos até "end", com limite de tempo por linha e de quantidade.
+cookie=""; have_pass=0; have_cert=0; have_key=0; got_end=0; n=0
+while IFS= read -r -t 30 line; do
+    n=$((n + 1))
+    [ "$n" -le 16 ] || die "dados demais na entrada."
+    if [ "$line" = "end" ]; then got_end=1; break; fi
+    name="${line%% *}"
+    value=""
+    [ "$name" != "$line" ] && value="${line#* }"
+    [ "${#value}" -le 131072 ] && [[ "$value" =~ ^[A-Za-z0-9+/=]+$ ]] || die "segredo \"$name\" em formato inesperado."
+    case "$name" in
+        cookie)
+            cookie="$(printf '%s' "$value" | base64 -d 2>/dev/null)" || die "cookie de sessão ilegível."
+            cookie="${cookie#SVPNCOOKIE=}"
+            [ "${#cookie}" -le 4096 ] && [[ "$cookie" =~ ^[A-Za-z0-9%+/=._~:-]+$ ]] || die "cookie de sessão em formato inesperado."
+            ;;
+        password|otp|pempass)
+            v="$(printf '%s' "$value" | base64 -d 2>/dev/null)" || die "valor de \"$name\" ilegível."
+            [ -n "$v" ] && [ "${#v}" -le 1024 ] || die "valor de \"$name\" vazio ou grande demais."
+            # Uma quebra de linha permitiria escrever outras opções no arquivo de configuração.
+            [[ "$v" != *$'\n'* && "$v" != *$'\r'* ]] || die "valor de \"$name\" com quebra de linha."
+            case "$name" in
+                password) printf 'password = %s\n' "$v" >> "$conf"; have_pass=1 ;;
+                otp)      printf 'otp = %s\n' "$v" >> "$conf" ;;
+                pempass)  printf 'pem-passphrase = %s\n' "$v" >> "$conf" ;;
+            esac
+            unset v
+            ;;
+        cert|key)
+            file="$workdir/$name.pem"
+            printf '%s' "$value" | base64 -d > "$file" 2>/dev/null || die "arquivo \"$name\" ilegível."
+            size="$(stat -c %s "$file")"
+            [ "$size" -gt 0 ] && [ "$size" -le 65536 ] && grep -q -- '-----BEGIN' "$file" || die "o arquivo \"$name\" não é um PEM."
+            if [ "$name" = cert ]; then have_cert=1; else have_key=1; fi
+            ;;
+        *) die "segredo desconhecido: $name" ;;
+    esac
+done
+[ "$got_end" -eq 1 ] || die "não recebi as credenciais."
+[ "$have_cert" -eq "$have_key" ] || die "certificado e chave precisam vir juntos."
+if [ -z "$cookie" ]; then
+    [ "$have_pass" -eq 1 ] || [ "$have_cert" -eq 1 ] || die "faltam as credenciais (cookie, senha ou certificado)."
+    [ "$have_pass" -eq 0 ] || [ -n "$username" ] || die "falta o usuário."
+fi
 
 # DNS: no Ubuntu com systemd-resolved, o openfortivpn reescreveria /etc/resolv.conf por cima
 # do resolvedor local. Nesse caso desligamos isso nele e entregamos os servidores DNS da VPN
@@ -67,13 +134,18 @@ if [ "$set_dns" -eq 1 ]; then
     fi
 fi
 
-args=("$host:$port" --cookie-on-stdin "--set-routes=$set_routes")
+# O -c com o nosso arquivo também impede que um /etc/openfortivpn/config do sistema se misture.
+args=("$host:$port" -c "$conf" "--set-routes=$set_routes")
 case "$dns_mode" in
-    resolved)     args+=(--set-dns=0 --pppd-no-peerdns) ;;
     openfortivpn) args+=(--set-dns=1) ;;
     *)            args+=(--set-dns=0 --pppd-no-peerdns) ;;
 esac
 [ -n "$realm" ] && args+=("--realm=$realm")
+[ -n "$username" ] && args+=("--username=$username")
+[ -n "$cookie" ] && args+=(--cookie-on-stdin)
+[ "$have_cert" -eq 1 ] && args+=("--user-cert=$workdir/cert.pem" "--user-key=$workdir/key.pem")
+[ "$half_routes" -eq 1 ] && args+=("--half-internet-routes=1")
+[ "$persistent" -gt 0 ] && args+=("--persistent=$persistent")
 for c in "${certs[@]+"${certs[@]}"}"; do args+=("--trusted-cert=$c"); done
 
 # pppd 2.5 (Ubuntu 24.04 em diante) exige ipcp-accept-remote; versões antigas quebram com ele.
@@ -83,16 +155,18 @@ case "$pppd_ver" in
 esac
 
 # Repassa a saída do openfortivpn para o app e, no modo "resolved", configura o DNS
-# quando aparecerem os endereços e a interface.
+# quando aparecerem os endereços e a interface (de novo a cada reconexão).
 filter_output() {
     local re_addr='Got addresses: \[([0-9.]+)\], ns \[([0-9.]+), ([0-9.]+)(\], ns_suffix \[([^]]*))?\]'
     local re_if='Interface (ppp[0-9]+) is UP'
-    local ns=() doms=() iface="" applied=0 line d
+    local ns=() doms=() iface="" applied=0 first=1 line d
     while IFS= read -r line; do
         printf '%s\n' "$line"
+        # A configuração já foi lida quando o openfortivpn fala a primeira vez: não precisa mais dela.
+        if [ "$first" -eq 1 ]; then first=0; rm -f -- "$conf"; fi
         [ "$dns_mode" = "resolved" ] || continue
         if [[ "$line" =~ $re_addr ]]; then
-            ns=()
+            ns=(); applied=0; iface=""
             for d in "${BASH_REMATCH[2]}" "${BASH_REMATCH[3]}"; do
                 [ "$d" != "0.0.0.0" ] && ns+=("$d")
             done
@@ -119,8 +193,12 @@ filter_output() {
 # Guarda a entrada original no descritor 3 para o vigia de controle.
 exec 3<&0
 
-# O cookie vai pelo stdin do openfortivpn (sem quebra de linha, ele lê de uma vez).
-printf '%s' "$cookie" | "$OFV" "${args[@]}" > >(filter_output) 2>&1 &
+if [ -n "$cookie" ]; then
+    # O cookie vai pelo stdin do openfortivpn (sem quebra de linha, ele lê de uma vez).
+    printf '%s' "$cookie" | "$OFV" "${args[@]}" > >(filter_output) 2>&1 &
+else
+    "$OFV" "${args[@]}" < /dev/null > >(filter_output) 2>&1 &
+fi
 ofv_pid=$!
 unset cookie
 
@@ -145,7 +223,7 @@ stop_tunnel() {
 ) &
 watch_pid=$!
 
-trap 'stop_tunnel; kill "$watch_pid" 2>/dev/null; exit 130' INT TERM HUP
+trap 'stop_tunnel; kill "$watch_pid" 2>/dev/null; cleanup; exit 130' INT TERM HUP
 
 wait "$ofv_pid"
 rc=$?

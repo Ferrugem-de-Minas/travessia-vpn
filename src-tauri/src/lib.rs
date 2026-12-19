@@ -1,180 +1,128 @@
-mod profiles;
-mod saml;
-mod tls;
+//! Travessia: cliente para a SSL VPN de FortiGate.
+//!
+//! Camadas, de dentro para fora:
+//! - `domain`   tipos e regras puras (perfil, estado, preferências)
+//! - `infra`    arquivos, cofre de senhas, /sys e programas instalados
+//! - `vpn`      login SAML, troca do cookie, protocolo do helper e ciclo da conexão
+//! - `commands` o que a interface pode chamar
+//! - `tray`, `updater` e este arquivo: a montagem do app
+
+mod commands;
+mod domain;
+mod infra;
+mod tray;
+mod updater;
 mod vpn;
 
-use profiles::{Profile, Store};
-use serde::Serialize;
-use tauri::{AppHandle, Manager, RunEvent, State};
+use domain::status::{State, Status};
+use infra::secrets::SecretStore;
+use infra::store::{ProfileStore, SettingsStore};
+use std::sync::Arc;
+use tauri::{AppHandle, Manager, RunEvent, WindowEvent};
+use tauri_plugin_autostart::MacosLauncher;
+use tauri_plugin_notification::NotificationExt;
 use vpn::VpnManager;
 
-struct AppState {
-    store: Store,
-    vpn: VpnManager,
+/// Argumento do início automático: abre direto na bandeja.
+pub const MINIMIZED_ARG: &str = "--minimized";
+
+pub struct AppState {
+    pub profiles: ProfileStore,
+    pub settings: SettingsStore,
+    pub secrets: SecretStore,
+    pub vpn: VpnManager,
 }
 
-#[tauri::command]
-fn list_profiles(state: State<'_, AppState>) -> Vec<Profile> {
-    state.store.load()
-}
-
-#[tauri::command]
-fn save_profile(state: State<'_, AppState>, profile: Profile) -> Result<Profile, String> {
-    state.store.upsert(profile)
-}
-
-#[tauri::command]
-fn delete_profile(state: State<'_, AppState>, id: String) -> Result<(), String> {
-    if state.vpn.status().profile_id.as_deref() == Some(&id)
-        && !matches!(state.vpn.status().state, vpn::State::Idle | vpn::State::Error)
-    {
-        return Err("Desconecte antes de apagar este perfil.".into());
+/// Cada mudança de estado atualiza a bandeja e, se for o caso, avisa o usuário.
+fn on_status(app: &AppHandle, old: &Status, new: &Status) {
+    tray::refresh(app);
+    let state = app.state::<AppState>();
+    if !state.settings.get().notifications || old.state == new.state {
+        return;
     }
-    state.store.delete(&id)
-}
-
-/// Marca um certificado como confiável no perfil (depois que o usuário conferiu a impressão digital).
-#[tauri::command]
-fn trust_certificate(state: State<'_, AppState>, id: String, digest: String) -> Result<Profile, String> {
-    let digest = digest.trim().to_lowercase();
-    if !profiles::is_valid_digest(&digest) {
-        return Err("Impressão digital inválida.".into());
-    }
-    let mut p = state.store.get(&id).ok_or("Perfil não encontrado.")?;
-    if !p.trusted_certs.contains(&digest) {
-        p.trusted_certs.push(digest);
-    }
-    state.store.upsert(p)
-}
-
-#[tauri::command]
-fn connect(app: AppHandle, state: State<'_, AppState>, id: String) -> Result<(), String> {
-    let p = state.store.get(&id).ok_or("Perfil não encontrado.")?;
-    state.vpn.connect(app, p)
-}
-
-#[tauri::command]
-async fn disconnect(app: AppHandle, state: State<'_, AppState>) -> Result<(), String> {
-    state.vpn.disconnect(&app).await;
-    Ok(())
-}
-
-#[tauri::command]
-fn get_status(state: State<'_, AppState>) -> vpn::Status {
-    state.vpn.status()
-}
-
-#[derive(Serialize)]
-struct Environment {
-    helper_path: String,
-    helper_installed: bool,
-    openfortivpn_version: Option<String>,
-    pkexec_installed: bool,
-}
-
-/// Confere o que o app precisa no sistema, para avisar logo na abertura.
-#[tauri::command]
-fn check_environment() -> Environment {
-    let helper = vpn::helper_path();
-    let ofv = std::process::Command::new("openfortivpn")
-        .arg("--version")
-        .output()
-        .ok()
-        .and_then(|o| {
-            let s = String::from_utf8_lossy(&o.stdout).to_string() + &String::from_utf8_lossy(&o.stderr);
-            let v = s.trim().to_string();
-            if v.is_empty() { None } else { Some(v) }
-        });
-    let pkexec = ["/usr/bin/pkexec", "/bin/pkexec"].iter().any(|p| std::path::Path::new(p).exists());
-    Environment {
-        helper_installed: std::path::Path::new(&helper).exists(),
-        helper_path: helper,
-        openfortivpn_version: ofv,
-        pkexec_installed: pkexec,
-    }
+    let name = new
+        .profile_id
+        .as_ref()
+        .or(old.profile_id.as_ref())
+        .and_then(|id| state.profiles.get(id))
+        .map(|p| p.name)
+        .unwrap_or_else(|| "VPN".into());
+    let (title, body) = match (old.state, new.state) {
+        (State::Reconnecting, State::Connected) => (format!("{name}: reconectado"), new.ip.clone().unwrap_or_default()),
+        (_, State::Connected) => (format!("Conectado a {name}"), new.ip.as_ref().map(|ip| format!("IP na VPN: {ip}")).unwrap_or_default()),
+        (State::Connected, State::Reconnecting) => (format!("{name}: a conexão caiu"), "Tentando reconectar...".into()),
+        (State::Connected | State::Reconnecting, State::Error) => (format!("{name}: a VPN caiu"), new.message.clone()),
+        _ => return,
+    };
+    let _ = app.notification().builder().title(title).body(body).show();
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let app = tauri::Builder::default()
+        // Primeiro plugin: abrir o app de novo só mostra a janela (duas instâncias brigariam pela VPN).
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| tray::show_main(app)))
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_notification::init())
+        .plugin(tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, Some(vec![MINIMIZED_ARG])))
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
             let dir = app.path().app_config_dir()?;
+            let handle = app.handle().clone();
+            let settings = SettingsStore::new(&dir);
+            let minimized = settings.get().start_minimized || std::env::args().any(|a| a == MINIMIZED_ARG);
             app.manage(AppState {
-                store: Store::new(dir),
-                vpn: VpnManager::new(),
+                profiles: ProfileStore::new(&dir),
+                settings,
+                secrets: SecretStore::new("app.travessia.vpn"),
+                vpn: VpnManager::new(Arc::new(on_status)),
             });
+            tray::create(&handle)?;
+            if !minimized {
+                tray::show_main(&handle);
+            }
+            updater::start(&handle);
+            commands::auto_connect(&handle);
             Ok(())
         })
+        .on_window_event(|window, event| {
+            // Com "fechar para a bandeja", fechar a janela só esconde: a VPN continua.
+            if let WindowEvent::CloseRequested { api, .. } = event {
+                if window.label() == "main" && window.app_handle().state::<AppState>().settings.get().close_to_tray {
+                    api.prevent_close();
+                    let _ = window.hide();
+                }
+            }
+        })
         .invoke_handler(tauri::generate_handler![
-            list_profiles,
-            save_profile,
-            delete_profile,
-            trust_certificate,
-            connect,
-            disconnect,
-            get_status,
-            check_environment
+            commands::list_profiles,
+            commands::save_profile,
+            commands::delete_profile,
+            commands::trust_certificate,
+            commands::connect,
+            commands::disconnect,
+            commands::get_status,
+            commands::get_traffic,
+            commands::saved_secrets,
+            commands::forget_secrets,
+            commands::check_environment,
+            commands::get_settings,
+            commands::save_settings,
+            commands::export_profiles,
+            commands::import_profiles,
+            commands::app_version,
         ])
         .build(tauri::generate_context!())
         .expect("erro ao iniciar o Travessia");
 
     app.run(|handle, event| {
         if let RunEvent::Exit = event {
-            // Fechar o app derruba o túnel: o helper vê o fim da entrada e encerra o openfortivpn.
+            // Sair derruba o túnel: o helper vê o fim da entrada e encerra o openfortivpn.
             if let Some(st) = handle.try_state::<AppState>() {
                 st.vpn.shutdown_blocking();
             }
+            updater::install_on_exit(handle);
         }
     });
-}
-
-/// Teste de ponta a ponta do login SAML contra um gateway falso.
-/// Rode com: TRAVESSIA_MOCK=127.0.0.1:10443 TRAVESSIA_MOCK_DIGEST=<sha256> cargo test e2e -- --ignored
-#[cfg(test)]
-mod e2e {
-    use super::*;
-
-    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-    #[ignore]
-    async fn saml_flow_against_mock_gateway() {
-        let gw = std::env::var("TRAVESSIA_MOCK").expect("TRAVESSIA_MOCK");
-        let digest = std::env::var("TRAVESSIA_MOCK_DIGEST").expect("TRAVESSIA_MOCK_DIGEST");
-        let (host, port) = gw.split_once(':').unwrap();
-        let port: u16 = port.parse().unwrap();
-
-        // 1) Servidor local de retorno, como no app.
-        let listener = saml::bind(8020).await.unwrap();
-        let (_tx, rx) = tokio::sync::watch::channel(false);
-        let waiter = tokio::spawn(saml::wait_for_id(listener, rx));
-
-        // 2) "Navegador": segue o redirecionamento do gateway até 127.0.0.1:8020.
-        let url = format!("https://{host}:{port}/remote/saml/start?redirect=1");
-        let out = tokio::process::Command::new("curl")
-            .args(["-sk", "-L", "--noproxy", "*", "--max-time", "20", &url])
-            .output()
-            .await
-            .unwrap();
-        assert!(String::from_utf8_lossy(&out.stdout).contains("Login recebido"));
-        let id = waiter.await.unwrap().expect("id");
-        assert_eq!(id, "TESTid-123");
-
-        // 3) Sem confiar no certificado: tem que recusar e mostrar a impressão digital.
-        let (h, i) = (host.to_string(), id.clone());
-        let r = tokio::task::spawn_blocking(move || tls::exchange_saml_id(&h, port, &i, &[]))
-            .await
-            .unwrap();
-        match r {
-            Err(tls::ExchangeError::UntrustedCert(d)) => assert_eq!(d, digest),
-            other => panic!("esperava UntrustedCert, veio {other:?}"),
-        }
-
-        // 4) Confiando no certificado: recebe o cookie.
-        let (h, i, d) = (host.to_string(), id, vec![digest]);
-        let cookie = tokio::task::spawn_blocking(move || tls::exchange_saml_id(&h, port, &i, &d))
-            .await
-            .unwrap()
-            .unwrap();
-        assert_eq!(cookie, "FakeCookie%2Fabc==");
-    }
 }

@@ -1,35 +1,52 @@
+<img src="docs/icone.png" width="96" alt="">
+
 # Travessia
 
-Cliente desktop (Tauri v2) para **SSL VPN de FortiGate com login SAML/SSO**, feito para Ubuntu.
-É um app próprio, com nome e visual próprios. Ele fala o mesmo protocolo que o gateway espera e usa o
+Cliente desktop leve (Tauri 2 + Rust + React) para a **SSL VPN de FortiGate**, feito para Ubuntu.
+É um app próprio, com nome e visual próprios. Ele fala o protocolo que o gateway espera e usa o
 [openfortivpn](https://github.com/adrienverge/openfortivpn) para abrir o túnel.
 
-## Como funciona
+![Conectado](docs/screenshots/conectado.png)
 
-1. Você clica em **Conectar**.
-2. O app abre o navegador em `https://<gateway>:<porta>/remote/saml/start?redirect=1` e fica escutando em
-   `http://127.0.0.1:8020`.
-3. Você faz o login da empresa (SSO, MFA etc.), sem limite de tempo.
-4. No fim, o FortiGate manda o navegador de volta para `127.0.0.1:8020/?id=...`. O app pega esse id e troca
-   pelo cookie de sessão (`SVPNCOOKIE`) direto no gateway.
-5. O app pede sua senha do Ubuntu (janela do polkit) e roda o `travessia-helper` como root. O helper recebe o
-   cookie pela entrada padrão (ele nunca aparece no `ps`) e inicia o `openfortivpn --cookie-on-stdin`.
-6. Para desconectar, o app manda "stop" ao helper. Se o app fechar ou travar, o helper percebe e derruba o túnel.
+## O que ele faz
 
-Por que não usar o `--saml-login` do próprio openfortivpn? O Ubuntu 24.04 traz o openfortivpn 1.21, e o
-login SAML só entrou na 1.23. Além disso, o `--saml-login` desiste depois de uns 50 segundos, o que é pouco
-quando tem MFA. Do jeito que o Travessia faz, funciona com o pacote do Ubuntu.
+- **Três formas de entrar**
+  - **Login da empresa (SSO/SAML)** no navegador do sistema ou numa janela do app, sem prazo para
+    terminar o MFA.
+  - **Usuário e senha**, com **código de verificação** opcional (FortiToken, e-mail ou SMS).
+  - **Certificado de cliente** (arquivos PEM), com passphrase e usuário opcionais.
+- **Senha guardada no cofre do sistema** (GNOME Keyring ou KWallet), nunca no disco do app.
+- **Sempre conectado:** se o túnel cair, reconecta sozinho a cada 10 segundos.
+- **Conectar ao abrir** e **iniciar com o sistema**, direto na bandeja.
+- **Ícone na bandeja** com o estado, e conectar ou desconectar por ali sem abrir a janela.
+  Fechar a janela deixa a VPN ligada.
+- **Notificações** quando conecta, cai ou reconecta.
+- **Detalhes da conexão:** tempo conectado, bytes e velocidade de envio e recebimento, IP na VPN,
+  DNS e interface.
+- **DNS da VPN pelo systemd-resolved**, rotas da VPN e a opção de mandar toda a internet pelo túnel.
+- **Certificado próprio do gateway:** mostra a impressão digital e deixa confiar depois de conferir.
+- **Registro** da conexão, com filtro de avisos e botão para copiar (senha e cookie nunca aparecem).
+- **Exportar e importar perfis** (sem as senhas).
+- **Tema claro ou escuro**, seguindo o sistema.
+- **Atualização automática** (veja abaixo).
 
-## Instalar no Ubuntu (pacote pronto)
+| Perfil | Usuário e senha, tema claro | Preferências |
+|---|---|---|
+| ![Perfil](docs/screenshots/perfil.png) | ![Senha](docs/screenshots/senha-tema-claro.png) | ![Preferências](docs/screenshots/preferencias.png) |
 
-Testado para Ubuntu 24.04. No 22.04 o openfortivpn do repositório é antigo (1.17) mas também tem
-`--cookie-on-stdin`, então deve funcionar.
+_As telas usam dados de exemplo._
+
+## Instalar no Ubuntu
+
+Baixe a versão mais nova em [Releases](https://github.com/Ferrugem-de-Minas/travessia-vpn/releases/latest).
+
+**Pacote `.deb` (recomendado):**
 
 ```bash
-sudo apt install ./Travessia_0.1.1_amd64.deb
+sudo apt install ./Travessia_*_amd64.deb
 ```
 
-O pacote instala junto `openfortivpn` e `pkexec`, e coloca:
+Ele instala junto o `openfortivpn`, o `pkexec` e coloca:
 
 - o app em `/usr/bin/travessia-vpn` (aparece no menu como **Travessia**);
 - o helper em `/usr/lib/travessia-vpn/travessia-helper`;
@@ -37,79 +54,91 @@ O pacote instala junto `openfortivpn` e `pkexec`, e coloca:
 
 Para remover: `sudo apt remove travessia`.
 
-Também tem o `Travessia_0.1.1_amd64.AppImage`. Ele não instala o helper, então rode antes
-`sudo ./scripts/instalar-helper.sh` (a partir da pasta do projeto) e `sudo apt install openfortivpn pkexec`.
+**AppImage:** não instala o helper. Rode uma vez, a partir da pasta do projeto,
+`sudo ./scripts/instalar-helper.sh` e `sudo apt install openfortivpn pkexec`.
+
+Testado para Ubuntu 24.04. No 22.04 o openfortivpn do repositório é antigo (1.17), mas também tem
+`--cookie-on-stdin`, então deve funcionar.
+
+## Atualização automática
+
+Cada push na `main` roda o workflow `.github/workflows/ci.yml`, que testa (inclusive o helper, com um
+openfortivpn falso), compila, assina e publica uma versão nova. O app instalado procura versão nova ao
+abrir e a cada 5 minutos, baixa em segundo plano e pergunta antes de reiniciar, para não derrubar a VPN.
+Quem escolhe "Depois" recebe a versão nova ao fechar o app.
+
+- **`.deb`:** a atualização pede a senha do computador e atualiza também o helper.
+- **AppImage:** atualiza sem pedir senha, mas não mexe no helper. Se uma versão nova trouxer um helper
+  novo, o app avisa e mostra o comando para instalar.
+
+O número da versão é o `<maior>.<menor>` do `tauri.conf.json` mais o número da execução do workflow.
 
 ## Usar
 
-1. **+ Novo perfil**: dê um nome, coloque o gateway (o mesmo endereço que você usa hoje, por exemplo
+1. Clique em **+** e preencha o nome, o gateway (o mesmo endereço que você usa hoje, por exemplo
    `vpn.empresa.com.br`) e a porta (muitas empresas usam 443 ou 10443). Pode colar o endereço inteiro com
-   `https://` e porta que o app separa.
-2. Realm só se a empresa usa (no outro cliente aparece como parte do endereço ou num campo próprio).
-3. Clique em **Conectar**, faça o login no navegador e confirme sua senha do Ubuntu quando pedir.
+   `https://` e porta, que o app separa.
+2. Escolha **como entrar**. No caso de usuário e senha, ligue **Pedir código de verificação** se a empresa
+   usa 2 fatores.
+3. Clique em **Conectar**, faça o login (ou digite a senha e o código) e confirme sua senha do Ubuntu
+   quando o sistema pedir.
 
 ### Se algo não der certo
 
-- **O login termina no navegador e nada acontece:** o FortiGate pode não estar configurado para devolver o
-  login a um navegador externo, ou usa outra porta. Em **Editar > Avançado**, confira a porta de retorno
-  (padrão 8020, configurada no FortiGate como `saml-redirect-port`). Se não resolver, troque o perfil para
-  **Janela do app**: o login acontece numa janela do Travessia e ele lê o cookie no final.
+- **SSO: o login termina no navegador e nada acontece.** O FortiGate pode não estar configurado para
+  devolver o login a um navegador externo, ou usa outra porta. Em **Editar > Avançado**, confira a porta de
+  retorno (padrão 8020, configurada no FortiGate como `saml-redirect-port`). Se não resolver, troque para
+  **Janela do app**.
 - **"A porta 8020 já está em uso":** feche outro cliente VPN que esteja aberto.
-- **"Certificado não reconhecido":** acontece quando o gateway usa um certificado próprio da empresa. Confira a
-  impressão digital com a TI e clique em **Confiar e conectar**. (No modo **Janela do app** isso não é
-  possível; use o navegador do sistema nesse caso.)
-- **Conecta mas nomes internos não resolvem:** com o systemd-resolved (padrão do Ubuntu), o helper entrega
-  os DNS da VPN ao `resolvectl` na interface `ppp0`, mandando todas as consultas por eles enquanto a VPN
-  estiver ativa. Confira com `resolvectl status ppp0`. Dá para desligar em **Avançado > Usar o DNS da VPN**.
-- O **Registro** mostra a saída do openfortivpn (o cookie aparece mascarado). O botão **Copiar** ajuda a
-  mandar para a TI.
+- **"Certificado do gateway não reconhecido":** o gateway usa um certificado próprio da empresa. Confira a
+  impressão digital com a TI e clique em **Confiar e conectar**.
+- **"O gateway pediu um código de verificação":** ligue **Pedir código de verificação** no perfil.
+- **Sempre conectado com código de verificação:** não dá, porque cada reconexão pediria um código novo.
+- **Conecta, mas nomes internos não resolvem:** o helper entrega os DNS da VPN ao `resolvectl` na interface
+  `ppp0`. Confira com `resolvectl status ppp0`. Dá para desligar em **Avançado > Usar o DNS da VPN**.
+- **Senha com espaço no começo ou no fim:** o arquivo de configuração do openfortivpn corta esses espaços.
+- O **Registro** mostra a saída do openfortivpn. O botão **Copiar** ajuda a mandar para a TI.
 
-## Compilar
+## Arquitetura
 
-Pré-requisitos no Ubuntu 24.04:
-
-```bash
-sudo apt update
-sudo apt install -y build-essential curl wget file pkg-config libssl-dev \
-  libwebkit2gtk-4.1-dev libxdo-dev libayatana-appindicator3-dev librsvg2-dev \
-  openfortivpn pkexec
-# Rust (se ainda não tiver)
-curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
-# Node.js 18 ou mais novo (por exemplo pelo nvm, ou: sudo apt install nodejs npm)
+```
+src-tauri/src/
+  domain/      tipos e regras puras: perfil (e validação), estado da conexão, preferências
+  infra/       arquivos JSON, cofre de senhas, contadores de tráfego em /sys, programas instalados
+  vpn/         login SAML, troca do id pelo cookie (TLS), protocolo do helper,
+               leitura da saída do openfortivpn e o gerenciador da conexão
+  commands.rs  o que a interface pode chamar (só traduz para as camadas de dentro)
+  tray.rs      ícone e menu da bandeja
+  updater.rs   atualização automática
+  lib.rs       montagem do app: plugins, estado, eventos de janela
+src/           interface em React + TypeScript (api/, state/, views/, components/)
+packaging/     travessia-helper (roda como root), regra do polkit e script do .deb
+scripts/       instalar o helper sem o .deb; testar o helper com um openfortivpn falso
 ```
 
-Depois, na pasta do projeto:
-
-```bash
-npm install
-npm run build        # gera .deb e .AppImage em src-tauri/target/release/bundle/
-```
-
-Para desenvolver:
-
-```bash
-sudo ./scripts/instalar-helper.sh   # uma vez, instala helper e regra do polkit
-npm run dev
-```
-
-Testes (o de ponta a ponta usa um gateway falso, veja `src-tauri/src/lib.rs`):
-
-```bash
-cd src-tauri && cargo test
-```
+O gerenciador da conexão avisa cada mudança de estado a um observador, que atualiza a bandeja e manda
+as notificações. Assim o ciclo da VPN não depende da interface.
 
 ## Sobre a permissão de root
 
 Abrir um túnel (criar a interface ppp, mexer em rotas e DNS) precisa de root. O app em si roda como seu
 usuário. Só o `travessia-helper`, um script bash curto e fácil de ler, roda como root, via `pkexec`:
 
-- ele aceita só as opções `--host`, `--port`, `--realm`, `--trusted-cert`, `--no-dns` e `--no-routes`, e valida
-  cada valor antes de chamar o openfortivpn;
+- ele aceita só opções conhecidas e valida cada valor antes de chamar o openfortivpn;
+- senha, código, cookie e certificado chegam pela entrada padrão, codificados em base64, e nunca pela linha
+  de comando (não aparecem no `ps`). Valores com quebra de linha são recusados;
+- a senha e o código vão para um arquivo de configuração numa pasta só do root em `/run`. Ele é apagado
+  assim que o openfortivpn o lê, e a pasta some quando o túnel fecha;
+- o app lê os arquivos do certificado como seu usuário e manda o conteúdo: o helper nunca abre um caminho
+  escolhido na interface;
 - a regra do polkit usa `auth_admin_keep`: pede a senha de administrador e lembra por alguns minutos.
 
-Se quiser conectar sem digitar a senha, dá para criar uma regra do polkit liberando essa ação para seu usuário.
-Isso é mais cômodo, mas qualquer programa rodando como você passaria a poder abrir a VPN sem perguntar.
-Exemplo (`/etc/polkit-1/rules.d/50-travessia.rules`):
+O teste `sudo ./scripts/testar-helper.sh` confere tudo isso com um openfortivpn falso (só rode numa máquina
+descartável ou num contêiner; o CI roda a cada push).
+
+Se quiser conectar sem digitar a senha, dá para criar uma regra do polkit liberando essa ação para seu
+usuário. Isso é mais cômodo, mas qualquer programa rodando como você passaria a poder abrir a VPN sem
+perguntar. Exemplo (`/etc/polkit-1/rules.d/50-travessia.rules`):
 
 ```js
 polkit.addRule(function(action, subject) {
@@ -119,22 +148,36 @@ polkit.addRule(function(action, subject) {
 });
 ```
 
-## Estrutura
+## Compilar
 
-```
-src/                     interface (HTML, CSS e JS puros, sem framework)
-src-tauri/src/lib.rs     comandos do Tauri
-src-tauri/src/vpn.rs     ciclo da conexão e leitura da saída do openfortivpn
-src-tauri/src/saml.rs    servidor local que recebe o retorno do login
-src-tauri/src/tls.rs     troca do id pelo cookie, com validação do certificado
-src-tauri/src/profiles.rs perfis salvos em ~/.config/app.travessia.vpn/profiles.json
-packaging/               helper root, regra do polkit, script pós-instalação e logo
-scripts/instalar-helper.sh
+Pré-requisitos no Ubuntu 24.04:
+
+```bash
+sudo apt install -y build-essential curl wget file pkg-config libssl-dev \
+  libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf \
+  openfortivpn pkexec
+# Rust: https://rustup.rs   Node.js 22: https://nodejs.org
 ```
 
-## Limitações conhecidas
+Na pasta do projeto:
 
-- Só SSL VPN com SAML. Usuário e senha simples ou certificado de cliente não estão na tela (o openfortivpn
-  suporta, dá para acrescentar depois).
-- Não tem ícone na bandeja: fechar a janela desconecta.
-- Não foi testado contra um FortiGate de verdade, só contra um gateway falso que imita o login SAML.
+```bash
+npm install
+npm run tauri build      # .deb e .AppImage em src-tauri/target/release/bundle/
+```
+
+Para desenvolver:
+
+```bash
+sudo ./scripts/instalar-helper.sh   # uma vez: helper e regra do polkit
+npm run tauri dev
+```
+
+Testes:
+
+```bash
+npm test                                  # interface
+cargo test --manifest-path src-tauri/Cargo.toml   # backend
+```
+
+O teste de ponta a ponta do login SAML usa um gateway falso; veja `src-tauri/src/vpn/e2e.rs`.

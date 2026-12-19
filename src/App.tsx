@@ -1,0 +1,65 @@
+import { listen } from "@tauri-apps/api/event";
+import { useEffect } from "react";
+import { api, errorText } from "./api/commands";
+import type { LogLine, Status } from "./api/types";
+import { Icon } from "./components/Icon";
+import { useApp, useSelected } from "./state/store";
+import { ConnectionView } from "./views/ConnectionView";
+import { EmptyState } from "./views/EmptyState";
+import { ProfileEditor } from "./views/ProfileEditor";
+import { SettingsDialog } from "./views/SettingsDialog";
+import { Sidebar } from "./views/Sidebar";
+
+// A carga inicial roda uma vez, mesmo com o StrictMode montando o componente duas vezes.
+let started = false;
+
+async function init() {
+  const st = useApp.getState();
+  try {
+    st.setStatus(await api.status());
+    await st.loadProfiles();
+    await st.refreshSettings();
+    const env = await api.environment();
+    useApp.setState({ env });
+    if (env.openfortivpn_version) st.log(`openfortivpn ${env.openfortivpn_version} encontrado.`);
+  } catch (e) {
+    st.notify(errorText(e), "error");
+  }
+}
+
+export default function App() {
+  const selected = useSelected();
+  const loaded = useApp((s) => s.profiles.length > 0);
+  const toast = useApp((s) => s.toast);
+
+  useEffect(() => {
+    const unlisten = [
+      listen<Status>("vpn-status", (e) => {
+        useApp.getState().setStatus(e.payload);
+        if (e.payload.profile_id) useApp.getState().select(e.payload.profile_id);
+      }),
+      listen<LogLine>("vpn-log", (e) => useApp.getState().log(e.payload.line, e.payload.level)),
+      listen<string>("select-profile", (e) => useApp.getState().select(e.payload)),
+    ];
+    if (!started) {
+      started = true;
+      init();
+    }
+    return () => unlisten.forEach((p) => p.then((f) => f()));
+  }, []);
+
+  return (
+    <div className="app">
+      <Sidebar />
+      <main className="main">{selected ? <ConnectionView profile={selected} /> : !loaded && <EmptyState />}</main>
+      <ProfileEditor />
+      <SettingsDialog />
+      {toast && (
+        <div className={`toast ${toast.tone}`} role="status">
+          <Icon name={toast.tone === "error" ? "alert" : "check"} size={16} />
+          {toast.text}
+        </div>
+      )}
+    </div>
+  );
+}
