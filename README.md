@@ -8,11 +8,11 @@ A lightweight desktop client (Tauri 2 + Rust + React) for the **FortiGate SSL VP
 It is an independent app with its own name and look. It speaks the protocol the gateway expects and uses
 [openfortivpn](https://github.com/adrienverge/openfortivpn) to open the tunnel.
 
-The interface follows the system language: Portuguese or English. The screenshots are in Portuguese.
+The interface follows the system language: Portuguese or English.
 
 Travessia is not affiliated with or endorsed by Fortinet. "Fortinet", "FortiGate" and "FortiToken" are trademarks of Fortinet, Inc.
 
-![Connected](docs/screenshots/conectado.png)
+![Connected](docs/screenshots/en/connected.png)
 
 ## What it does
 
@@ -37,7 +37,7 @@ Travessia is not affiliated with or endorsed by Fortinet. "Fortinet", "FortiGate
 
 | Profile | Username and password, light theme | Preferences |
 |---|---|---|
-| ![Profile](docs/screenshots/perfil.png) | ![Password](docs/screenshots/senha-tema-claro.png) | ![Preferences](docs/screenshots/preferencias.png) |
+| ![Profile](docs/screenshots/en/profile.png) | ![Password](docs/screenshots/en/password-light.png) | ![Preferences](docs/screenshots/en/preferences.png) |
 
 _The screenshots use sample data._
 
