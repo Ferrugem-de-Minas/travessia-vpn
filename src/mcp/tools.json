@@ -1,0 +1,523 @@
+[
+  {
+    "name": "view_status",
+    "description": "Shows the VPN state: connected profile, VPN IP, DNS, interface, traffic, time connected and the last error.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "list_profiles",
+    "description": "Lists the VPN profiles with their settings. Saved passwords are never shown, only whether there is one.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "create_profile",
+    "description": "Creates a VPN profile.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "Name of the profile."
+        },
+        "gateway": {
+          "type": "string",
+          "description": "Address of the gateway; accepts the whole URL, with port."
+        },
+        "port": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535,
+          "description": "Gateway port (443 by default)."
+        },
+        "realm": {
+          "type": "string",
+          "description": "Realm, when the gateway has more than one."
+        },
+        "auth": {
+          "type": "string",
+          "enum": [
+            "saml",
+            "password",
+            "certificate"
+          ],
+          "description": "How to log in: the company's single sign-on, username and password, or a client certificate."
+        },
+        "username": {
+          "type": "string",
+          "description": "VPN username."
+        },
+        "ask_verification_code": {
+          "type": "boolean",
+          "description": "Ask for a verification code when connecting."
+        },
+        "certificate_path": {
+          "type": "string",
+          "description": "Absolute path of the certificate file (PEM), for certificate login."
+        },
+        "key_path": {
+          "type": "string",
+          "description": "Absolute path of the private key file (PEM), for certificate login."
+        },
+        "login_window": {
+          "type": "string",
+          "enum": [
+            "system",
+            "embedded"
+          ],
+          "description": "Where the single sign-on opens: the system browser or a window of the app."
+        },
+        "saml_port": {
+          "type": "integer",
+          "minimum": 1024,
+          "maximum": 65535,
+          "description": "Port the single sign-on returns to (8020 by default)."
+        },
+        "trusted_fingerprints": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "SHA-256 fingerprints of the gateway certificates to trust. Replaces the list. Adding one waits for the user to confirm."
+        },
+        "use_vpn_dns": {
+          "type": "boolean",
+          "description": "Use the DNS servers the VPN gives."
+        },
+        "use_vpn_routes": {
+          "type": "boolean",
+          "description": "Use the routes the VPN gives."
+        },
+        "all_internet_through_vpn": {
+          "type": "boolean",
+          "description": "Send all the internet traffic through the VPN."
+        },
+        "always_connected": {
+          "type": "boolean",
+          "description": "Reconnect automatically if the connection drops."
+        },
+        "connect_on_open": {
+          "type": "boolean",
+          "description": "Connect to this profile when the app opens. Only one profile can have it."
+        }
+      },
+      "required": [
+        "name",
+        "gateway"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "edit_profile",
+    "description": "Edits a VPN profile. Only the given fields change.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "profile": {
+          "type": "string",
+          "description": "Id or name of the profile."
+        },
+        "name": {
+          "type": "string",
+          "description": "New name."
+        },
+        "gateway": {
+          "type": "string",
+          "description": "Address of the gateway; accepts the whole URL, with port."
+        },
+        "port": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535,
+          "description": "Gateway port."
+        },
+        "realm": {
+          "type": "string",
+          "description": "Realm, when the gateway has more than one."
+        },
+        "auth": {
+          "type": "string",
+          "enum": [
+            "saml",
+            "password",
+            "certificate"
+          ],
+          "description": "How to log in: the company's single sign-on, username and password, or a client certificate."
+        },
+        "username": {
+          "type": "string",
+          "description": "VPN username."
+        },
+        "ask_verification_code": {
+          "type": "boolean",
+          "description": "Ask for a verification code when connecting."
+        },
+        "certificate_path": {
+          "type": "string",
+          "description": "Absolute path of the certificate file (PEM), for certificate login."
+        },
+        "key_path": {
+          "type": "string",
+          "description": "Absolute path of the private key file (PEM), for certificate login."
+        },
+        "login_window": {
+          "type": "string",
+          "enum": [
+            "system",
+            "embedded"
+          ],
+          "description": "Where the single sign-on opens: the system browser or a window of the app."
+        },
+        "saml_port": {
+          "type": "integer",
+          "minimum": 1024,
+          "maximum": 65535,
+          "description": "Port the single sign-on returns to (8020 by default)."
+        },
+        "trusted_fingerprints": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "SHA-256 fingerprints of the gateway certificates to trust. Replaces the list. Adding one waits for the user to confirm."
+        },
+        "use_vpn_dns": {
+          "type": "boolean",
+          "description": "Use the DNS servers the VPN gives."
+        },
+        "use_vpn_routes": {
+          "type": "boolean",
+          "description": "Use the routes the VPN gives."
+        },
+        "all_internet_through_vpn": {
+          "type": "boolean",
+          "description": "Send all the internet traffic through the VPN."
+        },
+        "always_connected": {
+          "type": "boolean",
+          "description": "Reconnect automatically if the connection drops."
+        },
+        "connect_on_open": {
+          "type": "boolean",
+          "description": "Connect to this profile when the app opens. Only one profile can have it."
+        }
+      },
+      "required": [
+        "profile"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "delete_profile",
+    "description": "Deletes a VPN profile and its saved password. The user confirms in the Travessia window.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "profile": {
+          "type": "string",
+          "description": "Id or name of the profile."
+        }
+      },
+      "required": [
+        "profile"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "connect",
+    "description": "Connects to the VPN and waits for the result. The user confirms in the Travessia window, types there the password or code that is missing, and completes the login in the browser when the profile uses single sign-on. The system may also ask for the computer password.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "profile": {
+          "type": "string",
+          "description": "Id or name of the profile. Not needed when there is only one."
+        },
+        "wait_seconds": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 600,
+          "description": "How long to wait for the connection (180 by default)."
+        }
+      },
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "openWorldHint": true
+    }
+  },
+  {
+    "name": "disconnect",
+    "description": "Disconnects the VPN, or cancels a connection in progress. The user confirms in the Travessia window.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "openWorldHint": true
+    }
+  },
+  {
+    "name": "trust_certificate",
+    "description": "Trusts the gateway certificate that the last connection refused. The user checks the fingerprint and confirms in the Travessia window.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "connect": {
+          "type": "boolean",
+          "description": "Connect again right after (false by default)."
+        }
+      },
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "forget_password",
+    "description": "Deletes the saved password and passphrase of a profile from the system vault. The user confirms in the Travessia window.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "profile": {
+          "type": "string",
+          "description": "Id or name of the profile."
+        }
+      },
+      "required": [
+        "profile"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "view_log",
+    "description": "Shows the latest lines of the connection log.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "lines": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2000,
+          "description": "How many lines (100 by default)."
+        },
+        "only_problems": {
+          "type": "boolean",
+          "description": "Only warnings and errors."
+        }
+      },
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "clear_log",
+    "description": "Clears the connection log shown in the window.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "check_system",
+    "description": "Checks what the VPN needs on this computer: openfortivpn, pkexec and the connection component.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "view_settings",
+    "description": "Shows the app preferences and version.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "edit_settings",
+    "description": "Changes the app preferences. Only the given ones change.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "launch_at_login": {
+          "type": "boolean",
+          "description": "Start with the system."
+        },
+        "start_minimized": {
+          "type": "boolean",
+          "description": "Open minimized to the tray."
+        },
+        "close_to_tray": {
+          "type": "boolean",
+          "description": "Closing the window keeps the app in the tray."
+        },
+        "notifications": {
+          "type": "boolean",
+          "description": "Notify when the VPN connects, drops or reconnects."
+        },
+        "connect_on_open_profile": {
+          "type": "string",
+          "description": "Id or name of the profile to connect when the app opens, or \"none\"."
+        }
+      },
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "export_profiles",
+    "description": "Saves all the profiles to a JSON file, without passwords. The user confirms in the Travessia window.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string",
+          "description": "Absolute path of the file."
+        }
+      },
+      "required": [
+        "path"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "import_profiles",
+    "description": "Imports the profiles of a file exported by Travessia. The ones that already exist are left out.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string",
+          "description": "Absolute path of the file."
+        }
+      },
+      "required": [
+        "path"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "open_profile",
+    "description": "Shows a profile in the Travessia window.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "profile": {
+          "type": "string",
+          "description": "Id or name of the profile."
+        }
+      },
+      "required": [
+        "profile"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "undo",
+    "description": "Undoes the last thing asked from the terminal: all consecutive changes with less than a minute between them. Connections are not undone.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "openWorldHint": false
+    }
+  }
+]

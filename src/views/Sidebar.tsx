@@ -2,6 +2,7 @@ import { tr } from "../lib/i18n";
 import { Icon } from "../components/Icon";
 import { Logo } from "../components/Logo";
 import { authIcon, tone } from "../lib/labels";
+import { McpButton } from "../mcp/McpPanel";
 import { useApp } from "../state/store";
 
 export function Sidebar() {
@@ -53,6 +54,7 @@ export function Sidebar() {
 
       <EnvWarning />
 
+      <McpButton className="side-link" />
       <button className="side-link" onClick={() => openSettings(true)}>
         <Icon name="settings" size={15} />{tr(" Preferências", " Preferences")}
       </button>

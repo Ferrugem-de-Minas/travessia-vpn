@@ -24,6 +24,10 @@
     "allow-save-settings",
     "allow-export-profiles",
     "allow-import-profiles",
-    "allow-app-version"
+    "allow-app-version",
+    "allow-mcp-command",
+    "allow-mcp-attention",
+    "allow-mcp-ready",
+    "allow-mcp-reply"
   ]
 }

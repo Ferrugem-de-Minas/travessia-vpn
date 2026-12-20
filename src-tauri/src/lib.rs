@@ -11,6 +11,7 @@ mod commands;
 mod domain;
 mod i18n;
 mod infra;
+pub mod mcp;
 mod tray;
 mod updater;
 mod vpn;
@@ -79,6 +80,8 @@ pub fn run() {
                 secrets: SecretStore::new("app.travessia.vpn"),
                 vpn: VpnManager::new(Arc::new(on_status)),
             });
+            app.manage(mcp::McpState::default());
+            mcp::start(&handle);
             tray::create(&handle)?;
             if !minimized {
                 tray::show_main(&handle);
@@ -113,12 +116,17 @@ pub fn run() {
             commands::export_profiles,
             commands::import_profiles,
             commands::app_version,
+            mcp::mcp_command,
+            mcp::mcp_attention,
+            mcp::mcp_ready,
+            mcp::mcp_reply,
         ])
         .build(tauri::generate_context!())
         .expect("erro ao iniciar o Travessia");
 
     app.run(|handle, event| {
         if let RunEvent::Exit = event {
+            mcp::stop();
             // Sair derruba o túnel: o helper vê o fim da entrada e encerra o openfortivpn.
             if let Some(st) = handle.try_state::<AppState>() {
                 st.vpn.shutdown_blocking();

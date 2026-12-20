@@ -105,6 +105,32 @@ O número da versão é o `<maior>.<menor>` do `tauri.conf.json` mais o número 
 - **Senha com espaço no começo ou no fim:** o arquivo de configuração do openfortivpn corta esses espaços.
 - O **Registro** mostra a saída do openfortivpn. O botão **Copiar** ajuda a mandar para a TI.
 
+## Uso pelo terminal (MCP)
+
+Enquanto está aberto, a Travessia atende pedidos do [Claude Code](https://claude.com/claude-code) do terminal. Cadastre uma vez:
+
+```bash
+claude mcp add --scope user travessia -- travessia-vpn mcp
+```
+
+No AppImage, troque `travessia-vpn` pelo caminho do arquivo; o botão **Claude** mostra o comando pronto. Depois é
+só pedir: "conecte na VPN do escritório e me avise quando estiver no ar".
+
+- Com o app fechado, as ferramentas avisam que é preciso abrir.
+- Cobre o app inteiro: perfis, conectar e desconectar, certificados, registro, importar e exportar perfis e
+  preferências.
+- **Espera a sua confirmação na janela da Travessia:** conectar, desconectar, confiar num certificado, exportar e
+  excluir perfis.
+- **Senhas e códigos de verificação são digitados na janela do app**, nunca na conversa.
+- Conectar ou desconectar pode interromper a internet, e a conversa com o Claude junto.
+- O botão **Claude** mostra o que foi feito, com **Desfazer** para o pedido inteiro. O que você mudou depois fica
+  como você deixou. O histórico some quando o app fecha.
+- O Claude recebe os perfis, o estado e o registro. Senhas e cookies chegam como `‹hidden›`.
+- A comunicação passa por um soquete local (`$XDG_RUNTIME_DIR/travessia.sock`) que só o seu usuário acessa. Não abre
+  porta de rede.
+
+Os nomes das ferramentas e as respostas para o Claude são sempre em inglês. O código está em `src-tauri/src/mcp.rs` e `src/mcp/`; as ferramentas estão descritas em `tools.json`.
+
 ## Arquitetura
 
 ```

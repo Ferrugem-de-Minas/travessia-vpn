@@ -4,6 +4,7 @@ import { useEffect } from "react";
 import { api, errorText } from "./api/commands";
 import type { LogLine, Status } from "./api/types";
 import { Icon } from "./components/Icon";
+import { McpHost } from "./mcp/McpHost";
 import { useApp, useSelected } from "./state/store";
 import { ConnectionView } from "./views/ConnectionView";
 import { EmptyState } from "./views/EmptyState";
@@ -55,6 +56,7 @@ export default function App() {
       <main className="main">{selected ? <ConnectionView profile={selected} /> : !loaded && <EmptyState />}</main>
       <ProfileEditor />
       <SettingsDialog />
+      <McpHost />
       {toast && (
         <div className={`toast ${toast.tone}`} role="status">
           <Icon name={toast.tone === "error" ? "alert" : "check"} size={16} />

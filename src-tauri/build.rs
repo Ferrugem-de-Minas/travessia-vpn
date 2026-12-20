@@ -18,6 +18,10 @@ fn main() {
         "export_profiles",
         "import_profiles",
         "app_version",
+        "mcp_command",
+        "mcp_attention",
+        "mcp_ready",
+        "mcp_reply",
     ])))
     .expect("falha no build do Tauri");
 }
