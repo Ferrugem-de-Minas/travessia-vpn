@@ -7,15 +7,25 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::watch;
 
-const PAGE_OK: &str = r#"<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><title>Travessia</title>
+use crate::i18n::tr;
+
+const PAGE_OK: &str = r#"<!DOCTYPE html><html lang="{lang}"><head><meta charset="utf-8"><title>Travessia</title>
 <style>body{font-family:system-ui,sans-serif;background:#f4efe6;color:#2b2620;display:grid;place-items:center;height:100vh;margin:0}
 .c{background:#fff;padding:32px 40px;border-radius:14px;box-shadow:0 6px 30px #0001;text-align:center}
 h1{font-size:20px;margin:0 0 8px;color:#1f6f5c}</style></head>
-<body><div class="c"><h1>Login recebido</h1><p>Pode fechar esta aba e voltar para o Travessia.</p></div>
+<body><div class="c"><h1>{title}</h1><p>{text}</p></div>
 <script>setTimeout(()=>window.close(),4000)</script></body></html>"#;
 
-const PAGE_BAD: &str = r#"<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><title>Travessia</title></head>
-<body style="font-family:system-ui,sans-serif"><p>Este endereço só recebe o retorno do login da VPN.</p></body></html>"#;
+const PAGE_BAD: &str = r#"<!DOCTYPE html><html lang="{lang}"><head><meta charset="utf-8"><title>Travessia</title></head>
+<body style="font-family:system-ui,sans-serif"><p>{text}</p></body></html>"#;
+
+/// Preenche a página no idioma do sistema.
+fn page(template: &str, title: &str, text: &str) -> String {
+    template
+        .replace("{lang}", tr("pt-BR", "en"))
+        .replace("{title}", title)
+        .replace("{text}", text)
+}
 
 /// Lê a primeira linha do pedido e devolve o id, se for "GET /?id=...".
 pub fn parse_request_line(req: &str) -> Option<String> {
@@ -79,10 +89,10 @@ pub async fn wait_for_id(listener: TcpListener, mut cancel: watch::Receiver<bool
                 let req = String::from_utf8_lossy(&buf[..n]).to_string();
                 match parse_request_line(&req) {
                     Some(id) => {
-                        respond(sock, "200 OK", PAGE_OK).await;
+                        respond(sock, "200 OK", &page(PAGE_OK, tr("Login recebido", "Login received"), tr("Pode fechar esta aba e voltar para o Travessia.", "You can close this tab and go back to Travessia."))).await;
                         return Some(id);
                     }
-                    None => respond(sock, "404 Not Found", PAGE_BAD).await,
+                    None => respond(sock, "404 Not Found", &page(PAGE_BAD, "", tr("Este endereço só recebe o retorno do login da VPN.", "This address only receives the VPN login response."))).await,
                 }
             }
         }
