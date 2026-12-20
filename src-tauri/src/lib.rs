@@ -9,6 +9,7 @@
 
 mod commands;
 mod domain;
+mod i18n;
 mod infra;
 mod tray;
 mod updater;
@@ -49,9 +50,9 @@ fn on_status(app: &AppHandle, old: &Status, new: &Status) {
         .unwrap_or_else(|| "VPN".into());
     let (title, body) = match (old.state, new.state) {
         (State::Reconnecting, State::Connected) => (format!("{name}: reconectado"), new.ip.clone().unwrap_or_default()),
-        (_, State::Connected) => (format!("Conectado a {name}"), new.ip.as_ref().map(|ip| format!("IP na VPN: {ip}")).unwrap_or_default()),
-        (State::Connected, State::Reconnecting) => (format!("{name}: a conexão caiu"), "Tentando reconectar...".into()),
-        (State::Connected | State::Reconnecting, State::Error) => (format!("{name}: a VPN caiu"), new.message.clone()),
+        (_, State::Connected) => (crate::trf!("Conectado a {name}", "Connected to {name}"), new.ip.as_ref().map(|ip| crate::trf!("IP na VPN: {ip}", "VPN IP: {ip}")).unwrap_or_default()),
+        (State::Connected, State::Reconnecting) => (crate::trf!("{name}: a conexão caiu", "{name}: the connection dropped"), crate::i18n::tr("Tentando reconectar...", "Trying to reconnect...").into()),
+        (State::Connected | State::Reconnecting, State::Error) => (crate::trf!("{name}: a VPN caiu", "{name}: the VPN dropped"), new.message.clone()),
         _ => return,
     };
     let _ = app.notification().builder().title(title).body(body).show();

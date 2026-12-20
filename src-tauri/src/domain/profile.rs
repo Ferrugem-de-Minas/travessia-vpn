@@ -101,40 +101,40 @@ impl Profile {
     /// Confere os campos antes de salvar ou conectar. O helper, que roda como root, valida de novo.
     pub fn validate(&self) -> Result<(), String> {
         if self.name.is_empty() {
-            return Err("Dê um nome ao perfil.".into());
+            return Err(crate::i18n::tr("Dê um nome ao perfil.", "Give the profile a name.").into());
         }
         if !is_valid_host(&self.host) {
-            return Err("Endereço do gateway inválido. Use só o nome ou IP, sem https:// e sem porta.".into());
+            return Err(crate::i18n::tr("Endereço do gateway inválido. Use só o nome ou IP, sem https:// e sem porta.", "Invalid gateway address. Use only the name or IP, without https:// or a port.").into());
         }
         if self.port == 0 {
-            return Err("Porta do gateway inválida.".into());
+            return Err(crate::i18n::tr("Porta do gateway inválida.", "Invalid gateway port.").into());
         }
         if !self.realm.is_empty() && !is_valid_realm(&self.realm) {
-            return Err("Realm inválido. Use letras, números, ponto, hífen, sublinhado ou @.".into());
+            return Err(crate::i18n::tr("Realm inválido. Use letras, números, ponto, hífen, sublinhado ou @.", "Invalid realm. Use letters, numbers, dots, hyphens, underscores or @.").into());
         }
         if !self.username.is_empty() && !is_valid_username(&self.username) {
-            return Err("Usuário inválido. Use letras, números e . _ @ + - \\".into());
+            return Err(crate::i18n::tr("Usuário inválido. Use letras, números e . _ @ + - \\", "Invalid username. Use letters, numbers and . _ @ + - \\").into());
         }
         match self.auth {
             AuthKind::Saml => {
                 if self.saml_port < 1024 {
-                    return Err("A porta de retorno do SAML precisa ser 1024 ou maior (o padrão é 8020).".into());
+                    return Err(crate::i18n::tr("A porta de retorno do SAML precisa ser 1024 ou maior (o padrão é 8020).", "The SAML callback port must be 1024 or higher (the default is 8020).").into());
                 }
             }
             AuthKind::Password => {
                 if self.username.is_empty() {
-                    return Err("Informe o usuário da VPN.".into());
+                    return Err(crate::i18n::tr("Informe o usuário da VPN.", "Enter the VPN username.").into());
                 }
             }
             AuthKind::Certificate => {
                 if !is_absolute(&self.cert_path) || !is_absolute(&self.key_path) {
-                    return Err("Escolha o arquivo do certificado e o da chave privada.".into());
+                    return Err(crate::i18n::tr("Escolha o arquivo do certificado e o da chave privada.", "Choose the certificate file and the private key file.").into());
                 }
             }
         }
         for d in &self.trusted_certs {
             if !is_valid_digest(d) {
-                return Err(format!("Impressão digital de certificado inválida: {d}"));
+                return Err(crate::trf!("Impressão digital de certificado inválida: {d}", "Invalid certificate fingerprint: {d}"));
             }
         }
         Ok(())

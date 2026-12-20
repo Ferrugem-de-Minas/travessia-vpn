@@ -17,7 +17,7 @@ use std::time::Duration;
 
 #[derive(Debug, thiserror::Error)]
 pub enum ExchangeError {
-    #[error("o certificado do gateway não é confiável pelo sistema (SHA-256: {0})")]
+    #[error("{text} (SHA-256: {0})", text = crate::i18n::tr("o certificado do gateway não é confiável pelo sistema", "the system doesn't trust the gateway certificate"))]
     UntrustedCert(String),
     #[error("{0}")]
     Other(String),
@@ -132,7 +132,7 @@ pub fn exchange_saml_id(
     trusted: &[String],
 ) -> Result<String, ExchangeError> {
     if id.is_empty() || id.len() > 1024 || !id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
-        return Err(ExchangeError::Other("o id de sessão SAML recebido é inválido".into()));
+        return Err(ExchangeError::Other(crate::i18n::tr("o id de sessão SAML recebido é inválido", "the SAML session id received is invalid").into()));
     }
     // O provider "ring" não tem troca de chaves pós-quântica; os FortiGates também não usam,
     // e ele compila sem cmake/nasm, o que facilita o build no Ubuntu.
@@ -140,7 +140,7 @@ pub fn exchange_saml_id(
     let provider = Arc::new(rustls::crypto::ring::default_provider());
     let inner = WebPkiServerVerifier::builder_with_provider(Arc::new(root_store()), provider.clone())
         .build()
-        .map_err(|e| ExchangeError::Other(format!("não consegui carregar os certificados do sistema: {e}")))?;
+        .map_err(|e| ExchangeError::Other(crate::trf!("não consegui carregar os certificados do sistema: {e}", "couldn't load the system certificates: {e}")))?;
     let verifier = Arc::new(PinningVerifier {
         inner,
         trusted: trusted.to_vec(),
@@ -155,17 +155,17 @@ pub fn exchange_saml_id(
         .with_no_client_auth();
 
     let server_name = ServerName::try_from(host.to_string())
-        .map_err(|_| ExchangeError::Other("nome do gateway inválido".into()))?;
+        .map_err(|_| ExchangeError::Other(crate::i18n::tr("nome do gateway inválido", "invalid gateway name").into()))?;
     let mut conn = ClientConnection::new(Arc::new(config), server_name)
         .map_err(|e| ExchangeError::Other(e.to_string()))?;
 
     let addr = (host, port)
         .to_socket_addrs()
-        .map_err(|e| ExchangeError::Other(format!("não encontrei o gateway {host}: {e}")))?
+        .map_err(|e| ExchangeError::Other(crate::trf!("não encontrei o gateway {host}: {e}", "couldn't find the gateway {host}: {e}")))?
         .next()
-        .ok_or_else(|| ExchangeError::Other(format!("não encontrei o gateway {host}")))?;
+        .ok_or_else(|| ExchangeError::Other(crate::trf!("não encontrei o gateway {host}", "couldn't find the gateway {host}")))?;
     let mut sock = TcpStream::connect_timeout(&addr, Duration::from_secs(15))
-        .map_err(|e| ExchangeError::Other(format!("não consegui conectar em {host}:{port}: {e}")))?;
+        .map_err(|e| ExchangeError::Other(crate::trf!("não consegui conectar em {host}:{port}: {e}", "couldn't connect to {host}:{port}: {e}")))?;
     sock.set_read_timeout(Some(Duration::from_secs(30))).ok();
     sock.set_write_timeout(Some(Duration::from_secs(30))).ok();
     let mut tls = rustls::Stream::new(&mut conn, &mut sock);
@@ -208,7 +208,7 @@ pub fn exchange_saml_id(
                     return Err(ExchangeError::UntrustedCert(d));
                 }
             }
-            return Err(ExchangeError::Other(format!("falha na conexão segura com o gateway: {e}")));
+            return Err(ExchangeError::Other(crate::trf!("falha na conexão segura com o gateway: {e}", "the secure connection to the gateway failed: {e}")));
         }
     };
 
@@ -218,8 +218,8 @@ pub fn exchange_saml_id(
     if let Some(c) = find_svpn_cookie(head) {
         return Ok(c);
     }
-    Err(ExchangeError::Other(format!(
-        "o gateway não devolveu o cookie de sessão (resposta: {status}). O login SAML pode ter expirado; tente de novo."
+    Err(ExchangeError::Other(crate::trf!(
+        "o gateway não devolveu o cookie de sessão (resposta: {status}). O login SAML pode ter expirado; tente de novo.", "the gateway didn't return the session cookie (response: {status}). The SAML login may have expired; try again."
     )))
 }
 

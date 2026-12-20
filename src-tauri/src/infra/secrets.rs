@@ -53,8 +53,8 @@ impl SecretStore {
 
 fn friendly(e: keyring::Error) -> String {
     match e {
-        keyring::Error::NoDefaultStore | keyring::Error::NoStorageAccess(_) | keyring::Error::PlatformFailure(_) => format!(
-            "Nenhum cofre de senhas disponível ({e}). Ative o GNOME Keyring ou o KWallet, ou desmarque \"Guardar senha\"."
+        keyring::Error::NoDefaultStore | keyring::Error::NoStorageAccess(_) | keyring::Error::PlatformFailure(_) => crate::trf!(
+            "Nenhum cofre de senhas disponível ({e}). Ative o GNOME Keyring ou o KWallet, ou desmarque \"Guardar senha\".", "No password vault available ({e}). Enable GNOME Keyring or KWallet, or uncheck \"Save password\"."
         ),
         other => other.to_string(),
     }

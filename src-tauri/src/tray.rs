@@ -22,7 +22,7 @@ pub fn show_main(app: &AppHandle) {
 pub fn create(app: &AppHandle) -> tauri::Result<()> {
     TrayIconBuilder::with_id(TRAY_ID)
         .icon(Image::from_bytes(ICON_OFF)?)
-        .tooltip("Travessia: desconectado")
+        .tooltip(crate::i18n::tr("Travessia: desconectado", "Travessia: disconnected"))
         .menu(&build_menu(app)?)
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| {
@@ -62,27 +62,27 @@ fn build_menu(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
     };
     let menu = Menu::new(app)?;
     let headline = match status.state {
-        State::Connected => format!("Conectado: {}", name_of(&status.profile_id)),
-        State::Idle => "Desconectado".to_string(),
-        State::Error => "Não conectado".to_string(),
+        State::Connected => crate::trf!("Conectado: {}", "Connected: {}", name_of(&status.profile_id)),
+        State::Idle => crate::i18n::tr("Desconectado", "Disconnected").to_string(),
+        State::Error => crate::i18n::tr("Não conectado", "Not connected").to_string(),
         _ => status.message.clone(),
     };
     menu.append(&MenuItem::with_id(app, "status", headline, false, None::<&str>)?)?;
     menu.append(&PredefinedMenuItem::separator(app)?)?;
     if status.state.is_free() {
         for p in &profiles {
-            menu.append(&MenuItem::with_id(app, format!("connect:{}", p.id), format!("Conectar: {}", p.name), true, None::<&str>)?)?;
+            menu.append(&MenuItem::with_id(app, format!("connect:{}", p.id), crate::trf!("Conectar: {}", "Connect: {}", p.name), true, None::<&str>)?)?;
         }
         if profiles.is_empty() {
-            menu.append(&MenuItem::with_id(app, "none", "Nenhum perfil", false, None::<&str>)?)?;
+            menu.append(&MenuItem::with_id(app, "none", crate::i18n::tr("Nenhum perfil", "No profiles"), false, None::<&str>)?)?;
         }
     } else {
-        let label = if status.state == State::Connected { "Desconectar" } else { "Cancelar" };
+        let label = if status.state == State::Connected { crate::i18n::tr("Desconectar", "Disconnect") } else { crate::i18n::tr("Cancelar", "Cancel") };
         menu.append(&MenuItem::with_id(app, "disconnect", label, true, None::<&str>)?)?;
     }
     menu.append(&PredefinedMenuItem::separator(app)?)?;
-    menu.append(&MenuItem::with_id(app, "open", "Abrir o Travessia", true, None::<&str>)?)?;
-    menu.append(&MenuItem::with_id(app, "quit", "Sair (desconecta)", true, None::<&str>)?)?;
+    menu.append(&MenuItem::with_id(app, "open", crate::i18n::tr("Abrir o Travessia", "Open Travessia"), true, None::<&str>)?)?;
+    menu.append(&MenuItem::with_id(app, "quit", crate::i18n::tr("Sair (desconecta)", "Quit (disconnects)"), true, None::<&str>)?)?;
     Ok(menu)
 }
 
@@ -95,9 +95,9 @@ pub fn refresh(app: &AppHandle) {
         let _ = tray.set_icon(Some(icon));
     }
     let tip = match (&status.state, &status.ip) {
-        (State::Connected, Some(ip)) => format!("Travessia: conectado ({ip})"),
-        (State::Connected, None) => "Travessia: conectado".into(),
-        (State::Idle, _) => "Travessia: desconectado".into(),
+        (State::Connected, Some(ip)) => crate::trf!("Travessia: conectado ({ip})", "Travessia: connected ({ip})"),
+        (State::Connected, None) => crate::i18n::tr("Travessia: conectado", "Travessia: connected").into(),
+        (State::Idle, _) => crate::i18n::tr("Travessia: desconectado", "Travessia: disconnected").into(),
         _ => format!("Travessia: {}", status.message),
     };
     let _ = tray.set_tooltip(Some(tip));

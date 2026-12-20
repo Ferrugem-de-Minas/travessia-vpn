@@ -1,3 +1,4 @@
+import { tr } from "../lib/i18n";
 import { create } from "zustand";
 import { api, errorText } from "../api/commands";
 import type { AppSettings, Environment, LogLine, Profile, Status } from "../api/types";
@@ -37,7 +38,7 @@ const MAX_LOGS = 2000;
 export const useApp = create<AppStore>((set, get) => ({
   profiles: [],
   selectedId: null,
-  status: { state: "idle", message: "Desconectado", profile_id: null, ip: null, iface: null, dns: [], untrusted_digest: null, since: null },
+  status: { state: "idle", message: tr("Desconectado", "Disconnected"), profile_id: null, ip: null, iface: null, dns: [], untrusted_digest: null, since: null },
   logs: [],
   env: null,
   settings: null,

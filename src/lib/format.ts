@@ -1,3 +1,5 @@
+import { tr } from "./i18n";
+
 export function formatBytes(n: number): string {
   if (n < 1024) return `${n} B`;
   const units = ["KB", "MB", "GB", "TB"];
@@ -7,7 +9,8 @@ export function formatBytes(n: number): string {
     v /= 1024;
     i++;
   }
-  return `${v.toFixed(v < 10 ? 1 : 0).replace(".", ",")} ${units[i]}`;
+  const text = v.toFixed(v < 10 ? 1 : 0);
+  return `${tr(text.replace(".", ","), text)} ${units[i]}`;
 }
 
 export function formatRate(bytesPerSecond: number): string {

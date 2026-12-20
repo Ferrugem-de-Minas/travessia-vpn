@@ -1,3 +1,4 @@
+import { tr } from "../lib/i18n";
 import { Icon } from "../components/Icon";
 import { Logo } from "../components/Logo";
 import { authIcon, tone } from "../lib/labels";
@@ -12,7 +13,7 @@ export function Sidebar() {
   const openSettings = useApp((s) => s.openSettings);
 
   return (
-    <nav className="sidebar" aria-label="Perfis">
+    <nav className="sidebar" aria-label={tr("Perfis", "Profiles")}>
       <div className="brand">
         <Logo size={32} />
         <div>
@@ -22,8 +23,8 @@ export function Sidebar() {
       </div>
 
       <div className="side-head">
-        <span>Perfis</span>
-        <button className="icon-btn" onClick={() => edit("new")} title="Novo perfil" aria-label="Novo perfil">
+        <span>{tr("Perfis", "Profiles")}</span>
+        <button className="icon-btn" onClick={() => edit("new")} title={tr("Novo perfil", "New profile")} aria-label={tr("Novo perfil", "New profile")}>
           <Icon name="plus" size={16} />
         </button>
       </div>
@@ -48,12 +49,12 @@ export function Sidebar() {
           );
         })}
       </ul>
-      {profiles.length === 0 && <p className="side-empty">Nenhum perfil ainda.</p>}
+      {profiles.length === 0 && <p className="side-empty">{tr("Nenhum perfil ainda.", "No profiles yet.")}</p>}
 
       <EnvWarning />
 
       <button className="side-link" onClick={() => openSettings(true)}>
-        <Icon name="settings" size={15} /> Preferências
+        <Icon name="settings" size={15} />{tr(" Preferências", " Preferences")}
       </button>
     </nav>
   );
@@ -63,15 +64,15 @@ function EnvWarning() {
   const env = useApp((s) => s.env);
   if (!env) return null;
   const items: { title: string; fix: string }[] = [];
-  if (!env.openfortivpn_version) items.push({ title: "openfortivpn não instalado", fix: "sudo apt install openfortivpn" });
-  if (!env.pkexec_installed) items.push({ title: "pkexec não instalado", fix: "sudo apt install pkexec" });
-  if (!env.helper_installed) items.push({ title: "Componente de conexão ausente", fix: "sudo ./scripts/instalar-helper.sh" });
-  else if (env.helper_outdated) items.push({ title: "Componente de conexão antigo", fix: "sudo ./scripts/instalar-helper.sh" });
+  if (!env.openfortivpn_version) items.push({ title: tr("openfortivpn não instalado", "openfortivpn not installed"), fix: "sudo apt install openfortivpn" });
+  if (!env.pkexec_installed) items.push({ title: tr("pkexec não instalado", "pkexec not installed"), fix: "sudo apt install pkexec" });
+  if (!env.helper_installed) items.push({ title: tr("Componente de conexão ausente", "Connection component missing"), fix: "sudo ./scripts/instalar-helper.sh" });
+  else if (env.helper_outdated) items.push({ title: tr("Componente de conexão antigo", "Connection component outdated"), fix: "sudo ./scripts/instalar-helper.sh" });
   if (!items.length) return null;
   return (
     <div className="env-warning" role="alert">
       <div className="env-title">
-        <Icon name="alert" size={14} /> Falta preparar o sistema
+        <Icon name="alert" size={14} />{tr(" Falta preparar o sistema", " The system needs some setup")}
       </div>
       {items.map((i) => (
         <div key={i.title} className="env-item">
@@ -79,7 +80,7 @@ function EnvWarning() {
           <code>{i.fix}</code>
         </div>
       ))}
-      {(!env.helper_installed || env.helper_outdated) && <p>Ou instale o pacote .deb, que traz tudo junto.</p>}
+      {(!env.helper_installed || env.helper_outdated) && <p>{tr("Ou instale o pacote .deb, que traz tudo junto.", "Or install the .deb package, which includes everything.")}</p>}
     </div>
   );
 }

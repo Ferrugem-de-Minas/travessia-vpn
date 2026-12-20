@@ -1,3 +1,4 @@
+import { tr } from "../lib/i18n";
 import { useEffect, useRef, useState } from "react";
 import { api, errorText } from "../api/commands";
 import type { Profile, Traffic } from "../api/types";
@@ -30,15 +31,15 @@ export function ConnectionView({ profile }: { profile: Profile }) {
               <Icon name={authIcon[profile.auth]} size={12} /> {authLabel[profile.auth]}
             </span>
             {profile.always_up && (
-              <span className="chip accent" title="Reconecta sozinho se cair">
-                <Icon name="infinity" size={12} /> Sempre conectado
+              <span className="chip accent" title={tr("Reconecta sozinho se cair", "Reconnects automatically if it drops")}>
+                <Icon name="infinity" size={12} />{tr(" Sempre conectado", " Always connected")}
               </span>
             )}
-            {autoId === profile.id && <span className="chip">Conecta ao abrir</span>}
+            {autoId === profile.id && <span className="chip">{tr("Conecta ao abrir", "Connects on open")}</span>}
           </div>
         </div>
         <button className="ghost" onClick={() => edit(profile)} disabled={!free && mine}>
-          <Icon name="edit" size={14} /> Editar
+          <Icon name="edit" size={14} />{tr(" Editar", " Edit")}
         </button>
       </header>
 
@@ -68,13 +69,13 @@ function Hero({ profile, state, otherBusy }: { profile: Profile; state: string; 
     api.savedSecrets(profile.id).then(setSaved).catch(() => {});
   }, [profile.id]);
 
-  const message = otherBusy ? "Outro perfil está conectado. Desconecte-o antes." : status.message !== stateLabel[status.state] ? status.message : "";
+  const message = otherBusy ? tr("Outro perfil está conectado. Desconecte-o antes.", "Another profile is connected. Disconnect it first.") : status.message !== stateLabel[status.state] ? status.message : "";
 
   const go = async () => {
     setBusy(true);
     try {
       if (free) {
-        log(`Conectando em ${profile.host}:${profile.port}...`);
+        log(tr(`Conectando em ${profile.host}:${profile.port}...`, `Connecting to ${profile.host}:${profile.port}...`));
         await api.connect(profile.id, creds);
         setCreds((c) => ({ ...c, password: "", otp: "", passphrase: "" }));
         if (creds.remember && (creds.password || creds.passphrase)) setSaved(await api.savedSecrets(profile.id));
@@ -89,7 +90,7 @@ function Hero({ profile, state, otherBusy }: { profile: Profile; state: string; 
     }
   };
 
-  const label = free ? "Conectar" : state === "connected" ? "Desconectar" : state === "disconnecting" ? "Desconectando…" : "Cancelar";
+  const label = free ? tr("Conectar", "Connect") : state === "connected" ? tr("Desconectar", "Disconnect") : state === "disconnecting" ? tr("Desconectando…", "Disconnecting…") : tr("Cancelar", "Cancel");
 
   return (
     <section className={`hero ${t}`}>
@@ -99,11 +100,11 @@ function Hero({ profile, state, otherBusy }: { profile: Profile; state: string; 
           <Icon name={t === "on" ? "shieldCheck" : t === "err" ? "alert" : "shield"} size={30} />
         </div>
         <div className="hero-text">
-          <div className="hero-state">{otherBusy ? "Indisponível" : stateLabel[state as keyof typeof stateLabel]}</div>
+          <div className="hero-state">{otherBusy ? tr("Indisponível", "Unavailable") : stateLabel[state as keyof typeof stateLabel]}</div>
           {message && <div className="hero-msg">{message}</div>}
           {state === "connected" && status.ip && (
             <div className="hero-ip">
-              IP na VPN <span className="mono">{status.ip}</span>
+              {tr("IP na VPN ", "VPN IP ")}<span className="mono">{status.ip}</span>
             </div>
           )}
         </div>
@@ -122,37 +123,37 @@ function Hero({ profile, state, otherBusy }: { profile: Profile; state: string; 
         >
           {profile.auth !== "saml" && profile.username && (
             <label className="field">
-              <span>Usuário</span>
+              <span>{tr("Usuário", "Username")}</span>
               <input value={profile.username} readOnly className="readonly" tabIndex={-1} />
             </label>
           )}
           {profile.auth === "password" && (
             <label className="field">
-              <span>Senha</span>
+              <span>{tr("Senha", "Password")}</span>
               <input
                 type="password"
                 autoComplete="off"
                 value={creds.password}
-                placeholder={saved.password ? "Guardada no cofre" : "Senha da VPN"}
+                placeholder={saved.password ? tr("Guardada no cofre", "Saved in the vault") : tr("Senha da VPN", "VPN password")}
                 onChange={(e) => setCreds({ ...creds, password: e.target.value })}
               />
             </label>
           )}
           {profile.auth === "certificate" && (
             <label className="field">
-              <span>Passphrase da chave</span>
+              <span>{tr("Passphrase da chave", "Key passphrase")}</span>
               <input
                 type="password"
                 autoComplete="off"
                 value={creds.passphrase}
-                placeholder={saved.passphrase ? "Guardada no cofre" : "Se a chave tiver"}
+                placeholder={saved.passphrase ? tr("Guardada no cofre", "Saved in the vault") : tr("Se a chave tiver", "If the key has one")}
                 onChange={(e) => setCreds({ ...creds, passphrase: e.target.value })}
               />
             </label>
           )}
           {profile.ask_otp && (
             <label className="field otp">
-              <span>Código de verificação</span>
+              <span>{tr("Código de verificação", "Verification code")}</span>
               <input
                 inputMode="numeric"
                 autoComplete="one-time-code"
@@ -166,7 +167,7 @@ function Hero({ profile, state, otherBusy }: { profile: Profile; state: string; 
           {profile.auth !== "saml" && (
             <label className="check">
               <input type="checkbox" checked={creds.remember} onChange={(e) => setCreds({ ...creds, remember: e.target.checked })} />
-              Guardar no cofre do sistema
+              {tr("Guardar no cofre do sistema", "Save in the system vault")}
             </label>
           )}
           <button type="submit" hidden />
@@ -183,7 +184,7 @@ function CertTrust({ profile, digest }: { profile: Profile; digest: string }) {
     try {
       await api.trustCertificate(profile.id, digest);
       await loadProfiles();
-      notify("Certificado marcado como confiável neste perfil.");
+      notify(tr("Certificado marcado como confiável neste perfil.", "Certificate marked as trusted for this profile."));
       await api.connect(profile.id);
     } catch (e) {
       notify(errorText(e), "error");
@@ -195,12 +196,12 @@ function CertTrust({ profile, digest }: { profile: Profile; digest: string }) {
         <Icon name="lock" size={18} />
       </span>
       <div className="cert-text">
-        <strong>Certificado do gateway não reconhecido</strong>
-        <p>Confira com a TI se esta impressão digital (SHA-256) é a do gateway da empresa antes de confiar.</p>
+        <strong>{tr("Certificado do gateway não reconhecido", "Gateway certificate not recognized")}</strong>
+        <p>{tr("Confira com a TI se esta impressão digital (SHA-256) é a do gateway da empresa antes de confiar.", "Before trusting it, check with your IT team that this fingerprint (SHA-256) belongs to the company gateway.")}</p>
         <code>{digest.match(/.{1,2}/g)?.join(":")}</code>
       </div>
       <button className="primary" onClick={trust}>
-        Confiar e conectar
+        {tr("Confiar e conectar", "Trust and connect")}
       </button>
     </section>
   );
@@ -234,11 +235,11 @@ function Details() {
 
   const up = status.since ? formatDuration(now / 1000 - status.since) : "—";
   const cells = [
-    { icon: "clock" as const, label: "Tempo conectado", value: up },
-    { icon: "arrowDown" as const, label: "Recebido", value: traffic ? formatBytes(traffic.rx_bytes) : "—", sub: traffic ? formatRate(rate.rx) : "" },
-    { icon: "arrowUp" as const, label: "Enviado", value: traffic ? formatBytes(traffic.tx_bytes) : "—", sub: traffic ? formatRate(rate.tx) : "" },
-    { icon: "globe" as const, label: "IP na VPN", value: status.ip ?? "—", mono: true },
-    { icon: "server" as const, label: "DNS", value: status.dns.length ? status.dns.join(", ") : "Do sistema", mono: status.dns.length > 0 },
+    { icon: "clock" as const, label: tr("Tempo conectado", "Time connected"), value: up },
+    { icon: "arrowDown" as const, label: tr("Recebido", "Received"), value: traffic ? formatBytes(traffic.rx_bytes) : "—", sub: traffic ? formatRate(rate.rx) : "" },
+    { icon: "arrowUp" as const, label: tr("Enviado", "Sent"), value: traffic ? formatBytes(traffic.tx_bytes) : "—", sub: traffic ? formatRate(rate.tx) : "" },
+    { icon: "globe" as const, label: tr("IP na VPN", "VPN IP"), value: status.ip ?? "—", mono: true },
+    { icon: "server" as const, label: "DNS", value: status.dns.length ? status.dns.join(", ") : tr("Do sistema", "From the system"), mono: status.dns.length > 0 },
     { icon: "network" as const, label: "Interface", value: status.iface ?? "—", mono: true },
   ];
   return (

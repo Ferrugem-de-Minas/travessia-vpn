@@ -71,7 +71,7 @@ type LoginResult = Result<Option<String>, (String, Option<String>)>;
 impl VpnManager {
     pub fn new(observer: Observer) -> Self {
         VpnManager {
-            inner: Arc::new(Mutex::new(Inner { status: Status::idle("Desconectado"), cancel: None, stdin: None, user_stop: false })),
+            inner: Arc::new(Mutex::new(Inner { status: Status::idle(crate::i18n::tr("Desconectado", "Disconnected")), cancel: None, stdin: None, user_stop: false })),
             observer,
         }
     }
@@ -124,7 +124,7 @@ impl VpnManager {
         {
             let mut g = self.inner.lock().unwrap();
             if !g.status.state.is_free() {
-                return Err("Já existe uma conexão em andamento. Desconecte primeiro.".into());
+                return Err(crate::i18n::tr("Já existe uma conexão em andamento. Desconecte primeiro.", "A connection is already in progress. Disconnect first.").into());
             }
             let (tx, _rx) = watch::channel(false);
             g.cancel = Some(tx);
@@ -133,12 +133,12 @@ impl VpnManager {
         }
         let helper = helper::path();
         let problem = if !Path::new(&helper).exists() {
-            Some(format!(
-                "O componente de conexão não está instalado ({helper}). Instale o pacote .deb do Travessia ou rode: sudo ./scripts/instalar-helper.sh"
+            Some(crate::trf!(
+                "O componente de conexão não está instalado ({helper}). Instale o pacote .deb do Travessia ou rode: sudo ./scripts/instalar-helper.sh", "The connection component is not installed ({helper}). Install the Travessia .deb package or run: sudo ./scripts/instalar-helper.sh"
             ))
         } else if helper::installed_protocol(&helper) != Some(helper::PROTOCOL) {
             Some(
-                "O componente de conexão instalado é de uma versão antiga. Instale o .deb novo ou rode: sudo ./scripts/instalar-helper.sh"
+                crate::i18n::tr("O componente de conexão instalado é de uma versão antiga. Instale o .deb novo ou rode: sudo ./scripts/instalar-helper.sh", "The installed connection component is from an old version. Install the new .deb or run: sudo ./scripts/instalar-helper.sh")
                     .to_string(),
             )
         } else {
@@ -154,10 +154,10 @@ impl VpnManager {
             s.profile_id = Some(profile.id.clone());
             if saml {
                 s.state = State::WaitingLogin;
-                s.message = "Faça o login na janela que abriu.".into();
+                s.message = crate::i18n::tr("Faça o login na janela que abriu.", "Log in using the window that opened.").into();
             } else {
                 s.state = State::Authorizing;
-                s.message = "Confirme sua senha do computador na janela do sistema.".into();
+                s.message = crate::i18n::tr("Confirme sua senha do computador na janela do sistema.", "Confirm your computer password in the system window.").into();
             }
         });
         let me = self.clone();
@@ -187,13 +187,13 @@ impl VpnManager {
             }
             self.set(&app, |s| {
                 s.state = State::Authorizing;
-                s.message = "Confirme sua senha do computador na janela do sistema.".into();
+                s.message = crate::i18n::tr("Confirme sua senha do computador na janela do sistema.", "Confirm your computer password in the system window.").into();
             });
-            self.log(&app, "Login SAML concluído.");
+            self.log(&app, crate::i18n::tr("Login SAML concluído.", "SAML login complete."));
         }
 
         // 2) Abre o túnel com o helper (o polkit pede a senha do sistema).
-        self.log(&app, "Pedindo permissão para abrir o túnel...");
+        self.log(&app, crate::i18n::tr("Pedindo permissão para abrir o túnel...", "Asking for permission to open the tunnel..."));
         let mut cmd = Command::new("pkexec");
         cmd.arg(&helper)
             .args(helper::args(&profile))
@@ -204,7 +204,7 @@ impl VpnManager {
         let mut child = match cmd.spawn() {
             Ok(c) => c,
             Err(e) => {
-                return self.fail(&app, format!("Não consegui chamar o pkexec ({e}). Instale com: sudo apt install pkexec"), None)
+                return self.fail(&app, crate::trf!("Não consegui chamar o pkexec ({e}). Instale com: sudo apt install pkexec", "Couldn't run pkexec ({e}). Install it with: sudo apt install pkexec"), None)
             }
         };
 
@@ -212,7 +212,7 @@ impl VpnManager {
         let block = secrets.stdin_block();
         drop(secrets);
         if let Err(e) = stdin.write_all(block.as_bytes()).await {
-            return self.fail(&app, format!("Não consegui entregar as credenciais ao helper: {e}"), None);
+            return self.fail(&app, crate::trf!("Não consegui entregar as credenciais ao helper: {e}", "Couldn't pass the credentials to the helper: {e}"), None);
         }
         drop(block);
         {
@@ -240,16 +240,16 @@ impl VpnManager {
         };
 
         if user_stop || (parsed.was_up && code == Some(0)) {
-            self.log(&app, "Túnel encerrado.");
-            return self.set(&app, |s| *s = Status::idle("Desconectado"));
+            self.log(&app, crate::i18n::tr("Túnel encerrado.", "Tunnel closed."));
+            return self.set(&app, |s| *s = Status::idle(crate::i18n::tr("Desconectado", "Disconnected")));
         }
         let msg = match code {
-            Some(126) => "A autorização foi cancelada na janela de senha.".to_string(),
-            Some(127) => "O sistema não autorizou abrir o túnel. Confira se seu usuário é administrador (grupo sudo) e se o polkit está funcionando.".to_string(),
-            _ if parsed.digest.is_some() => "O certificado do gateway não é reconhecido pelo sistema.".to_string(),
+            Some(126) => crate::i18n::tr("A autorização foi cancelada na janela de senha.", "Authorization was canceled in the password window.").to_string(),
+            Some(127) => crate::i18n::tr("O sistema não autorizou abrir o túnel. Confira se seu usuário é administrador (grupo sudo) e se o polkit está funcionando.", "The system didn't authorize opening the tunnel. Check that your user is an administrator (sudo group) and that polkit is working.").to_string(),
+            _ if parsed.digest.is_some() => crate::i18n::tr("O certificado do gateway não é reconhecido pelo sistema.", "The system doesn't recognize the gateway certificate.").to_string(),
             _ if parsed.last_error.is_some() => parsed.last_error.clone().unwrap_or_default(),
-            _ if parsed.was_up => "A conexão caiu.".to_string(),
-            _ => format!("O túnel terminou (código {}).", code.map(|c| c.to_string()).unwrap_or("?".into())),
+            _ if parsed.was_up => crate::i18n::tr("A conexão caiu.", "The connection dropped.").to_string(),
+            _ => crate::trf!("O túnel terminou (código {}).", "The tunnel ended (code {}).", code.map(|c| c.to_string()).unwrap_or("?".into())),
         };
         self.fail(&app, msg, parsed.digest);
     }
@@ -263,8 +263,8 @@ impl VpnManager {
             g.cancel = None;
             g.stdin = None;
         }
-        self.log(app, "Conexão cancelada.");
-        self.set(app, |s| *s = Status::idle("Desconectado"));
+        self.log(app, crate::i18n::tr("Conexão cancelada.", "Connection canceled."));
+        self.set(app, |s| *s = Status::idle(crate::i18n::tr("Desconectado", "Disconnected")));
     }
 
     fn spawn_reader<R>(&self, app: AppHandle, r: R, parsed: Arc<Mutex<Parsed>>) -> tauri::async_runtime::JoinHandle<()>
@@ -293,7 +293,7 @@ impl VpnManager {
             Event::Started => self.set(app, |s| {
                 if s.state == State::Authorizing {
                     s.state = State::Connecting;
-                    s.message = "Abrindo o túnel...".into();
+                    s.message = crate::i18n::tr("Abrindo o túnel...", "Opening the tunnel...").into();
                 }
             }),
             Event::Addresses { ip, dns } => self.set(app, |s| {
@@ -303,14 +303,14 @@ impl VpnManager {
             Event::Interface(name) => self.set(app, |s| s.iface = Some(name)),
             Event::Up => self.set(app, |s| {
                 s.state = State::Connected;
-                s.message = "Conectado".into();
+                s.message = crate::i18n::tr("Conectado", "Connected").into();
                 s.since = Some(now_secs());
                 s.untrusted_digest = None;
             }),
             Event::Down => self.set(app, |s| {
                 if s.state == State::Connected {
                     s.state = State::Reconnecting;
-                    s.message = "A conexão caiu. Tentando de novo...".into();
+                    s.message = crate::i18n::tr("A conexão caiu. Tentando de novo...", "The connection dropped. Trying again...").into();
                     s.since = None;
                     s.iface = None;
                 }
@@ -322,18 +322,18 @@ impl VpnManager {
     async fn login_system_browser(&self, app: &AppHandle, p: &Profile, cancel: watch::Receiver<bool>) -> LoginResult {
         let listener = saml::bind(p.saml_port).await.map_err(|e| (e, None))?;
         let url = start_url(p, true);
-        self.log(app, &format!("Abrindo o navegador em {url}"));
-        self.log(app, &format!("Esperando o retorno do login em http://127.0.0.1:{}/ ...", p.saml_port));
+        self.log(app, &crate::trf!("Abrindo o navegador em {url}", "Opening the browser at {url}"));
+        self.log(app, &crate::trf!("Esperando o retorno do login em http://127.0.0.1:{}/ ...", "Waiting for the login callback at http://127.0.0.1:{}/ ...", p.saml_port));
         if let Err(e) = tauri_plugin_opener::open_url(&url, None::<&str>) {
-            self.log(app, &format!("Não consegui abrir o navegador ({e}). Abra este endereço manualmente: {url}"));
+            self.log(app, &crate::trf!("Não consegui abrir o navegador ({e}). Abra este endereço manualmente: {url}", "Couldn't open the browser ({e}). Open this address manually: {url}"));
         }
         let Some(id) = saml::wait_for_id(listener, cancel).await else {
             return Ok(None);
         };
-        self.log(app, "Retorno do login recebido. Pegando o cookie de sessão no gateway...");
+        self.log(app, crate::i18n::tr("Retorno do login recebido. Pegando o cookie de sessão no gateway...", "Login callback received. Getting the session cookie from the gateway..."));
         self.set(app, |s| {
             s.state = State::Exchanging;
-            s.message = "Validando o login com o gateway...".into();
+            s.message = crate::i18n::tr("Validando o login com o gateway...", "Validating the login with the gateway...").into();
         });
         let (host, port, trusted) = (p.host.clone(), p.port, p.trusted_certs.clone());
         let res = tauri::async_runtime::spawn_blocking(move || tls::exchange_saml_id(&host, port, &id, &trusted))
@@ -342,27 +342,27 @@ impl VpnManager {
         match res {
             Ok(c) => Ok(Some(c)),
             Err(tls::ExchangeError::UntrustedCert(d)) => {
-                Err((format!("O certificado do gateway não é reconhecido pelo sistema (SHA-256: {d})."), Some(d)))
+                Err((crate::trf!("O certificado do gateway não é reconhecido pelo sistema (SHA-256: {d}).", "The system doesn't recognize the gateway certificate (SHA-256: {d})."), Some(d)))
             }
-            Err(tls::ExchangeError::Other(m)) => Err((format!("Falha ao validar o login: {m}"), None)),
+            Err(tls::ExchangeError::Other(m)) => Err((crate::trf!("Falha ao validar o login: {m}", "Couldn't validate the login: {m}"), None)),
         }
     }
 
     /// Janela do próprio app; lê o cookie SVPNCOOKIE quando o login termina.
     async fn login_embedded(&self, app: &AppHandle, p: &Profile, mut cancel: watch::Receiver<bool>) -> LoginResult {
         let url_s = start_url(p, false);
-        let url: tauri::Url = url_s.parse().map_err(|e| (format!("URL inválida: {e}"), None))?;
+        let url: tauri::Url = url_s.parse().map_err(|e| (crate::trf!("URL inválida: {e}", "Invalid URL: {e}"), None))?;
         let base: tauri::Url =
-            format!("https://{}:{}/", p.host, p.port).parse().map_err(|e| (format!("URL inválida: {e}"), None))?;
+            format!("https://{}:{}/", p.host, p.port).parse().map_err(|e| (crate::trf!("URL inválida: {e}", "Invalid URL: {e}"), None))?;
         if let Some(w) = app.get_webview_window(LOGIN_WINDOW) {
             let _ = w.close();
         }
-        self.log(app, &format!("Abrindo a janela de login em {url_s}"));
+        self.log(app, &crate::trf!("Abrindo a janela de login em {url_s}", "Opening the login window at {url_s}"));
         let win = WebviewWindowBuilder::new(app, LOGIN_WINDOW, WebviewUrl::External(url))
-            .title("Travessia: login da VPN")
+            .title(crate::i18n::tr("Travessia: login da VPN", "Travessia: VPN login"))
             .inner_size(520.0, 720.0)
             .build()
-            .map_err(|e| (format!("Não consegui abrir a janela de login: {e}"), None))?;
+            .map_err(|e| (crate::trf!("Não consegui abrir a janela de login: {e}", "Couldn't open the login window: {e}"), None))?;
 
         let mut tick = tokio::time::interval(Duration::from_millis(700));
         loop {
@@ -378,7 +378,7 @@ impl VpnManager {
                         if let Some(c) = cookies.iter().find(|c| c.name() == "SVPNCOOKIE" && !c.value().is_empty()) {
                             let v = c.value().to_string();
                             let _ = w.close();
-                            self.log(app, "Cookie de sessão recebido pela janela de login.");
+                            self.log(app, crate::i18n::tr("Cookie de sessão recebido pela janela de login.", "Session cookie received from the login window."));
                             return Ok(Some(v));
                         }
                     }
@@ -400,7 +400,7 @@ impl VpnManager {
         if let Some(mut s) = stdin {
             self.set(app, |st| {
                 st.state = State::Disconnecting;
-                st.message = "Desconectando...".into();
+                st.message = crate::i18n::tr("Desconectando...", "Disconnecting...").into();
             });
             let _ = s.write_all(b"stop\n").await;
             let _ = s.flush().await;

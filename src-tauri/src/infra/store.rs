@@ -24,11 +24,11 @@ impl JsonFile {
 
 fn write_json<T: Serialize>(path: &Path, value: &T) -> Result<(), String> {
     if let Some(dir) = path.parent() {
-        fs::create_dir_all(dir).map_err(|e| format!("não consegui criar {}: {e}", dir.display()))?;
+        fs::create_dir_all(dir).map_err(|e| crate::trf!("não consegui criar {}: {e}", "couldn't create {}: {e}", dir.display()))?;
     }
     let tmp = path.with_extension("json.tmp");
     let data = serde_json::to_string_pretty(value).map_err(|e| e.to_string())?;
-    fs::write(&tmp, data).map_err(|e| format!("não consegui gravar {}: {e}", tmp.display()))?;
+    fs::write(&tmp, data).map_err(|e| crate::trf!("não consegui gravar {}: {e}", "couldn't write {}: {e}", tmp.display()))?;
     fs::rename(&tmp, path).map_err(|e| e.to_string())
 }
 
@@ -83,13 +83,13 @@ impl ProfileStore {
     /// Importa perfis de um arquivo exportado. Cada um ganha um id novo; os que já existem
     /// (mesmo gateway, porta e nome) ficam de fora.
     pub fn import(&self, path: &Path) -> Result<usize, String> {
-        let text = fs::read_to_string(path).map_err(|e| format!("não consegui ler o arquivo: {e}"))?;
+        let text = fs::read_to_string(path).map_err(|e| crate::trf!("não consegui ler o arquivo: {e}", "couldn't read the file: {e}"))?;
         let incoming: Vec<Profile> =
-            serde_json::from_str(&text).map_err(|_| "O arquivo não é uma exportação de perfis do Travessia.".to_string())?;
+            serde_json::from_str(&text).map_err(|_| crate::i18n::tr("O arquivo não é uma exportação de perfis do Travessia.", "The file is not a Travessia profile export.").to_string())?;
         let mut added = 0;
         for p in incoming {
             let p = p.normalized();
-            p.validate().map_err(|e| format!("Perfil \"{}\": {e}", p.name))?;
+            p.validate().map_err(|e| crate::trf!("Perfil \"{}\": {e}", "Profile \"{}\": {e}", p.name))?;
             let exists = self.list().iter().any(|x| x.host == p.host && x.port == p.port && x.name == p.name);
             if !exists {
                 self.upsert(Profile { id: String::new(), ..p })?;

@@ -80,13 +80,13 @@ impl Parsed {
 fn friendly_error(line: &str) -> Option<String> {
     let l = line.to_lowercase();
     if l.contains("vpn authentication failed") || l.contains("could not authenticate to gateway") {
-        return Some("O gateway recusou o login. Confira o usuário, a senha e o código de verificação.".into());
+        return Some(crate::i18n::tr("O gateway recusou o login. Confira o usuário, a senha e o código de verificação.", "The gateway refused the login. Check the username, password and verification code.").into());
     }
     if l.contains("otp") && (l.contains("no otp") || l.contains("not specified") || l.contains("missing")) {
-        return Some("O gateway pediu um código de verificação (2 fatores). Ative \"Pedir código\" no perfil.".into());
+        return Some(crate::i18n::tr("O gateway pediu um código de verificação (2 fatores). Ative \"Pedir código\" no perfil.", "The gateway asked for a verification code (two-factor). Turn on \"Ask for a code\" in the profile.").into());
     }
     if l.contains("permission denied (publickey)") || l.contains("bad decrypt") || l.contains("pem_read") {
-        return Some("Não consegui abrir a chave do certificado. Confira o arquivo e a passphrase.".into());
+        return Some(crate::i18n::tr("Não consegui abrir a chave do certificado. Confira o arquivo e a passphrase.", "Couldn't open the certificate key. Check the file and the passphrase.").into());
     }
     None
 }

@@ -31,7 +31,7 @@ pub fn save_profile(app: AppHandle, state: State<'_, AppState>, profile: Profile
 pub fn delete_profile(app: AppHandle, state: State<'_, AppState>, id: String) -> Res<()> {
     let st = state.vpn.status();
     if st.profile_id.as_deref() == Some(&id) && !st.state.is_free() {
-        return Err("Desconecte antes de apagar este perfil.".into());
+        return Err(crate::i18n::tr("Desconecte antes de apagar este perfil.", "Disconnect before deleting this profile.").into());
     }
     state.profiles.delete(&id)?;
     state.secrets.forget(&id);
@@ -49,9 +49,9 @@ pub fn delete_profile(app: AppHandle, state: State<'_, AppState>, id: String) ->
 pub fn trust_certificate(state: State<'_, AppState>, id: String, digest: String) -> Res<Profile> {
     let digest = digest.trim().to_lowercase();
     if !crate::domain::profile::is_valid_digest(&digest) {
-        return Err("Impressão digital inválida.".into());
+        return Err(crate::i18n::tr("Impressão digital inválida.", "Invalid fingerprint.").into());
     }
-    let mut p = state.profiles.get(&id).ok_or("Perfil não encontrado.")?;
+    let mut p = state.profiles.get(&id).ok_or(crate::i18n::tr("Perfil não encontrado.", "Profile not found."))?;
     if !p.trusted_certs.contains(&digest) {
         p.trusted_certs.push(digest);
     }
@@ -78,9 +78,9 @@ fn non_empty(s: Option<String>) -> Option<String> {
 
 /// Lê um arquivo PEM como o usuário (o helper com root nunca abre caminhos escolhidos aqui).
 fn read_pem(path: &str, what: &str) -> Res<Vec<u8>> {
-    let data = std::fs::read(path).map_err(|e| format!("Não consegui ler o arquivo do {what} ({path}): {e}"))?;
+    let data = std::fs::read(path).map_err(|e| crate::trf!("Não consegui ler o arquivo do {what} ({path}): {e}", "Couldn't read the {what} file ({path}): {e}"))?;
     if data.len() > 64 * 1024 || !data.windows(10).any(|w| w == b"-----BEGIN") {
-        return Err(format!("O arquivo do {what} não parece um PEM ({path})."));
+        return Err(crate::trf!("O arquivo do {what} não parece um PEM ({path}).", "The {what} file doesn't look like a PEM ({path})."));
     }
     Ok(data)
 }
@@ -99,14 +99,14 @@ fn resolve(state: &AppState, p: &Profile, c: Credentials) -> Res<Secrets> {
     }
     s.password = typed.or_else(|| state.secrets.get(&p.id, SecretKind::Password));
     if p.auth == AuthKind::Password && s.password.is_none() {
-        return Err("Digite a senha da VPN.".into());
+        return Err(crate::i18n::tr("Digite a senha da VPN.", "Enter the VPN password.").into());
     }
     if p.ask_otp {
-        s.otp = Some(non_empty(c.otp).ok_or("Digite o código de verificação.")?);
+        s.otp = Some(non_empty(c.otp).ok_or(crate::i18n::tr("Digite o código de verificação.", "Enter the verification code."))?);
     }
     if p.auth == AuthKind::Certificate {
-        s.cert_pem = Some(read_pem(&p.cert_path, "certificado")?);
-        s.key_pem = Some(read_pem(&p.key_path, "chave privada")?);
+        s.cert_pem = Some(read_pem(&p.cert_path, crate::i18n::tr("certificado", "certificate"))?);
+        s.key_pem = Some(read_pem(&p.key_path, crate::i18n::tr("chave privada", "private key"))?);
         let typed = non_empty(c.passphrase);
         if let Some(pp) = &typed {
             if c.remember {
@@ -120,7 +120,7 @@ fn resolve(state: &AppState, p: &Profile, c: Credentials) -> Res<Secrets> {
 
 #[tauri::command]
 pub fn connect(app: AppHandle, state: State<'_, AppState>, id: String, credentials: Option<Credentials>) -> Res<()> {
-    let p = state.profiles.get(&id).ok_or("Perfil não encontrado.")?;
+    let p = state.profiles.get(&id).ok_or(crate::i18n::tr("Perfil não encontrado.", "Profile not found."))?;
     let secrets = resolve(&state, &p, credentials.unwrap_or_default())?;
     state.vpn.connect(app, p, secrets)
 }
@@ -182,7 +182,7 @@ pub fn save_settings(app: AppHandle, state: State<'_, AppState>, settings: Setti
     state.settings.save(&settings)?;
     let auto = app.autolaunch();
     let result = if launch_at_login { auto.enable() } else { auto.disable() };
-    result.map_err(|e| format!("Não consegui mudar o início automático: {e}"))
+    result.map_err(|e| crate::trf!("Não consegui mudar o início automático: {e}", "Couldn't change the automatic start setting: {e}"))
 }
 
 #[tauri::command]

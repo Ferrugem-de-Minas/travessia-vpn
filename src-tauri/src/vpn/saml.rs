@@ -53,11 +53,11 @@ async fn respond(mut s: TcpStream, status: &str, body: &str) {
 pub async fn bind(port: u16) -> Result<TcpListener, String> {
     TcpListener::bind(("127.0.0.1", port)).await.map_err(|e| {
         if e.kind() == std::io::ErrorKind::AddrInUse {
-            format!(
-                "A porta {port} já está em uso. Feche outro cliente VPN que esteja aberto (ou um openfortivpn rodando) e tente de novo."
+            crate::trf!(
+                "A porta {port} já está em uso. Feche outro cliente VPN que esteja aberto (ou um openfortivpn rodando) e tente de novo.", "Port {port} is already in use. Close any other open VPN client (or a running openfortivpn) and try again."
             )
         } else {
-            format!("Não consegui abrir a porta {port} para receber o login: {e}")
+            crate::trf!("Não consegui abrir a porta {port} para receber o login: {e}", "Couldn't open port {port} to receive the login: {e}")
         }
     })
 }

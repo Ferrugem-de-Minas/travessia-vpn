@@ -2,155 +2,160 @@
 
 # Travessia
 
-Cliente desktop leve (Tauri 2 + Rust + React) para a **SSL VPN de FortiGate**, feito para Ubuntu.
-É um app próprio, com nome e visual próprios. Ele fala o protocolo que o gateway espera e usa o
-[openfortivpn](https://github.com/adrienverge/openfortivpn) para abrir o túnel.
+**English** | [Português](README.pt-BR.md)
 
-![Conectado](docs/screenshots/conectado.png)
+A lightweight desktop client (Tauri 2 + Rust + React) for the **FortiGate SSL VPN**, made for Ubuntu.
+It is an independent app with its own name and look. It speaks the protocol the gateway expects and uses
+[openfortivpn](https://github.com/adrienverge/openfortivpn) to open the tunnel.
 
-## O que ele faz
+The interface follows the system language: Portuguese or English. The screenshots are in Portuguese.
 
-- **Três formas de entrar**
-  - **Login da empresa (SSO/SAML)** no navegador do sistema ou numa janela do app, sem prazo para
-    terminar o MFA.
-  - **Usuário e senha**, com **código de verificação** opcional (FortiToken, e-mail ou SMS).
-  - **Certificado de cliente** (arquivos PEM), com passphrase e usuário opcionais.
-- **Senha guardada no cofre do sistema** (GNOME Keyring ou KWallet), nunca no disco do app.
-- **Sempre conectado:** se o túnel cair, reconecta sozinho a cada 10 segundos.
-- **Conectar ao abrir** e **iniciar com o sistema**, direto na bandeja.
-- **Ícone na bandeja** com o estado, e conectar ou desconectar por ali sem abrir a janela.
-  Fechar a janela deixa a VPN ligada.
-- **Notificações** quando conecta, cai ou reconecta.
-- **Detalhes da conexão:** tempo conectado, bytes e velocidade de envio e recebimento, IP na VPN,
-  DNS e interface.
-- **DNS da VPN pelo systemd-resolved**, rotas da VPN e a opção de mandar toda a internet pelo túnel.
-- **Certificado próprio do gateway:** mostra a impressão digital e deixa confiar depois de conferir.
-- **Registro** da conexão, com filtro de avisos e botão para copiar (senha e cookie nunca aparecem).
-- **Exportar e importar perfis** (sem as senhas).
-- **Tema claro ou escuro**, seguindo o sistema.
-- **Atualização automática** (veja abaixo).
+Travessia is not affiliated with or endorsed by Fortinet. "Fortinet", "FortiGate" and "FortiToken" are trademarks of Fortinet, Inc.
 
-| Perfil | Usuário e senha, tema claro | Preferências |
+![Connected](docs/screenshots/conectado.png)
+
+## What it does
+
+- **Three ways to log in**
+  - **Company login (SSO/SAML)** in the system browser or in an app window, with no time limit for
+    completing MFA.
+  - **Username and password**, with an optional **verification code** (FortiToken, email or SMS).
+  - **Client certificate** (PEM files), with optional passphrase and username.
+- **Password stored in the system vault** (GNOME Keyring or KWallet), never on the app's disk.
+- **Always connected:** if the tunnel drops, it reconnects automatically every 10 seconds.
+- **Connect on open** and **start with the system**, straight to the tray.
+- **Tray icon** showing the state, and connecting or disconnecting from there without opening the window.
+  Closing the window leaves the VPN on.
+- **Notifications** when it connects, drops or reconnects.
+- **Connection details:** time connected, bytes and speed sent and received, VPN IP, DNS and interface.
+- **VPN DNS through systemd-resolved**, VPN routes and the option to send all internet traffic through the tunnel.
+- **Gateway's own certificate:** shows the fingerprint and lets you trust it after checking.
+- **Connection log**, with a warnings filter and a copy button (the password and cookie never appear).
+- **Export and import profiles** (without passwords).
+- **Light or dark theme**, following the system.
+- **Automatic updates** (see below).
+
+| Profile | Username and password, light theme | Preferences |
 |---|---|---|
-| ![Perfil](docs/screenshots/perfil.png) | ![Senha](docs/screenshots/senha-tema-claro.png) | ![Preferências](docs/screenshots/preferencias.png) |
+| ![Profile](docs/screenshots/perfil.png) | ![Password](docs/screenshots/senha-tema-claro.png) | ![Preferences](docs/screenshots/preferencias.png) |
 
-_As telas usam dados de exemplo._
+_The screenshots use sample data._
 
-## Instalar no Ubuntu
+## Installing on Ubuntu
 
-Baixe a versão mais nova em [Releases](https://github.com/Ferrugem-de-Minas/travessia-vpn/releases/latest).
+Download the latest version from [Releases](https://github.com/Ferrugem-de-Minas/travessia-vpn/releases/latest).
 
-**Pacote `.deb` (recomendado):**
+**`.deb` package (recommended):**
 
 ```bash
 sudo apt install ./Travessia_*_amd64.deb
 ```
 
-Ele instala junto o `openfortivpn`, o `pkexec` e coloca:
+It also installs `openfortivpn` and `pkexec`, and adds:
 
-- o app em `/usr/bin/travessia-vpn` (aparece no menu como **Travessia**);
-- o helper em `/usr/lib/travessia-vpn/travessia-helper`;
-- a regra do polkit em `/usr/share/polkit-1/actions/app.travessia.vpn.policy`.
+- the app at `/usr/bin/travessia-vpn` (shown in the menu as **Travessia**);
+- the helper at `/usr/lib/travessia-vpn/travessia-helper`;
+- the polkit rule at `/usr/share/polkit-1/actions/app.travessia.vpn.policy`.
 
-Para remover: `sudo apt remove travessia`.
+To remove it: `sudo apt remove travessia`.
 
-**AppImage:** não instala o helper. Rode uma vez, a partir da pasta do projeto,
-`sudo ./scripts/instalar-helper.sh` e `sudo apt install openfortivpn pkexec`.
+**AppImage:** it doesn't install the helper. From the project folder, run once
+`sudo ./scripts/instalar-helper.sh` and `sudo apt install openfortivpn pkexec`.
 
-Testado para Ubuntu 24.04. No 22.04 o openfortivpn do repositório é antigo (1.17), mas também tem
-`--cookie-on-stdin`, então deve funcionar.
+Tested on Ubuntu 24.04. On 22.04 the repository's openfortivpn is old (1.17), but it also has
+`--cookie-on-stdin`, so it should work.
 
-## Atualização automática
+## Automatic updates
 
-Cada push na `main` roda o workflow `.github/workflows/ci.yml`, que testa (inclusive o helper, com um
-openfortivpn falso), compila, assina e publica uma versão nova. O app instalado procura versão nova ao
-abrir e a cada 5 minutos, baixa em segundo plano e pergunta antes de reiniciar, para não derrubar a VPN.
-Quem escolhe "Depois" recebe a versão nova ao fechar o app.
+Each push to `main` runs the `.github/workflows/ci.yml` workflow, which tests (including the helper, with a
+fake openfortivpn), builds, signs and publishes a new version. The installed app checks for a new version when
+it opens and every 5 minutes, downloads it in the background and asks before restarting, so it doesn't drop the
+VPN. If you choose "Later", you get the new version when you close the app.
 
-- **`.deb`:** a atualização pede a senha do computador e atualiza também o helper.
-- **AppImage:** atualiza sem pedir senha, mas não mexe no helper. Se uma versão nova trouxer um helper
-  novo, o app avisa e mostra o comando para instalar.
+- **`.deb`:** the update asks for the computer's password and also updates the helper.
+- **AppImage:** updates without asking for a password, but doesn't touch the helper. If a new version brings a
+  new helper, the app warns you and shows the command to install it.
 
-O número da versão é o `<maior>.<menor>` do `tauri.conf.json` mais o número da execução do workflow.
+The version number is the `<major>.<minor>` from `tauri.conf.json` plus the workflow run number.
 
-## Usar
+## Using it
 
-1. Clique em **+** e preencha o nome, o gateway (o mesmo endereço que você usa hoje, por exemplo
-   `vpn.empresa.com.br`) e a porta (muitas empresas usam 443 ou 10443). Pode colar o endereço inteiro com
-   `https://` e porta, que o app separa.
-2. Escolha **como entrar**. No caso de usuário e senha, ligue **Pedir código de verificação** se a empresa
-   usa 2 fatores.
-3. Clique em **Conectar**, faça o login (ou digite a senha e o código) e confirme sua senha do Ubuntu
-   quando o sistema pedir.
+1. Click **+** and fill in the name, the gateway (the same address you use today, for example
+   `vpn.company.com`) and the port (many companies use 443 or 10443). You can paste the whole address with
+   `https://` and port, and the app splits it.
+2. Choose **how to log in**. For username and password, turn on **Ask for a verification code** if the company
+   uses two-factor authentication.
+3. Click **Connect**, log in (or type the password and the code) and confirm your Ubuntu password
+   when the system asks.
 
-### Se algo não der certo
+### If something goes wrong
 
-- **SSO: o login termina no navegador e nada acontece.** O FortiGate pode não estar configurado para
-  devolver o login a um navegador externo, ou usa outra porta. Em **Editar > Avançado**, confira a porta de
-  retorno (padrão 8020, configurada no FortiGate como `saml-redirect-port`). Se não resolver, troque para
-  **Janela do app**.
-- **"A porta 8020 já está em uso":** feche outro cliente VPN que esteja aberto.
-- **"Certificado do gateway não reconhecido":** o gateway usa um certificado próprio da empresa. Confira a
-  impressão digital com a TI e clique em **Confiar e conectar**.
-- **"O gateway pediu um código de verificação":** ligue **Pedir código de verificação** no perfil.
-- **Sempre conectado com código de verificação:** não dá, porque cada reconexão pediria um código novo.
-- **Conecta, mas nomes internos não resolvem:** o helper entrega os DNS da VPN ao `resolvectl` na interface
-  `ppp0`. Confira com `resolvectl status ppp0`. Dá para desligar em **Avançado > Usar o DNS da VPN**.
-- **Senha com espaço no começo ou no fim:** o arquivo de configuração do openfortivpn corta esses espaços.
-- O **Registro** mostra a saída do openfortivpn. O botão **Copiar** ajuda a mandar para a TI.
+- **SSO: the login finishes in the browser and nothing happens.** The FortiGate may not be configured to
+  return the login to an external browser, or it uses another port. In **Edit > Advanced**, check the callback
+  port (8020 by default, configured on the FortiGate as `saml-redirect-port`). If that doesn't help, switch to
+  **App window**.
+- **"Port 8020 is already in use":** close any other open VPN client.
+- **"Gateway certificate not recognized":** the gateway uses the company's own certificate. Check the
+  fingerprint with your IT team and click **Trust and connect**.
+- **"The gateway asked for a verification code":** turn on **Ask for a verification code** in the profile.
+- **Always connected with a verification code:** not possible, because each reconnection would need a new code.
+- **It connects, but internal names don't resolve:** the helper passes the VPN's DNS to `resolvectl` on the
+  `ppp0` interface. Check with `resolvectl status ppp0`. You can turn this off in **Advanced > Use the VPN's DNS**.
+- **Password with a space at the start or end:** openfortivpn's configuration file trims those spaces.
+- The **Log** shows openfortivpn's output. The **Copy** button helps you send it to your IT team.
 
-## Arquitetura
+## Architecture
 
 ```
 src-tauri/src/
-  domain/      tipos e regras puras: perfil (e validação), estado da conexão, preferências
-  infra/       arquivos JSON, cofre de senhas, contadores de tráfego em /sys, programas instalados
-  vpn/         login SAML, troca do id pelo cookie (TLS), protocolo do helper,
-               leitura da saída do openfortivpn e o gerenciador da conexão
-  commands.rs  o que a interface pode chamar (só traduz para as camadas de dentro)
-  tray.rs      ícone e menu da bandeja
-  updater.rs   atualização automática
-  lib.rs       montagem do app: plugins, estado, eventos de janela
-src/           interface em React + TypeScript (api/, state/, views/, components/)
-packaging/     travessia-helper (roda como root), regra do polkit e script do .deb
-scripts/       instalar o helper sem o .deb; testar o helper com um openfortivpn falso
+  domain/      pure types and rules: profile (and validation), connection state, preferences
+  infra/       JSON files, password vault, traffic counters in /sys, installed programs
+  vpn/         SAML login, exchanging the id for the cookie (TLS), helper protocol,
+               parsing of openfortivpn's output and the connection manager
+  commands.rs  what the interface can call (only translates to the inner layers)
+  tray.rs      tray icon and menu
+  updater.rs   automatic updates
+  lib.rs       app assembly: plugins, state, window events
+src/           React + TypeScript interface (api/, state/, views/, components/)
+packaging/     travessia-helper (runs as root), polkit rule and .deb script
+scripts/       install the helper without the .deb; test the helper with a fake openfortivpn
 ```
 
-O gerenciador da conexão avisa cada mudança de estado a um observador, que atualiza a bandeja e manda
-as notificações. Assim o ciclo da VPN não depende da interface.
+The connection manager reports each state change to an observer, which updates the tray and sends
+the notifications. This way the VPN's life cycle doesn't depend on the interface.
 
-## Sobre a permissão de root
+## About the root permission
 
-Abrir um túnel (criar a interface ppp, mexer em rotas e DNS) precisa de root. O app em si roda como seu
-usuário. Só o `travessia-helper`, um script bash curto e fácil de ler, roda como root, via `pkexec`:
+Opening a tunnel (creating the ppp interface, changing routes and DNS) requires root. The app itself runs as
+your user. Only `travessia-helper`, a short and easy-to-read bash script, runs as root, through `pkexec`:
 
-- ele aceita só opções conhecidas e valida cada valor antes de chamar o openfortivpn;
-- senha, código, cookie e certificado chegam pela entrada padrão, codificados em base64, e nunca pela linha
-  de comando (não aparecem no `ps`). Valores com quebra de linha são recusados;
-- a senha e o código vão para um arquivo de configuração numa pasta só do root em `/run`. Ele é apagado
-  assim que o openfortivpn o lê, e a pasta some quando o túnel fecha;
-- o app lê os arquivos do certificado como seu usuário e manda o conteúdo: o helper nunca abre um caminho
-  escolhido na interface;
-- a regra do polkit usa `auth_admin_keep`: pede a senha de administrador e lembra por alguns minutos.
+- it accepts only known options and validates each value before calling openfortivpn;
+- the password, code, cookie and certificate arrive through standard input, base64-encoded, and never through
+  the command line (they don't show up in `ps`). Values with line breaks are refused;
+- the password and code go to a configuration file in a root-only folder in `/run`. It is deleted as soon as
+  openfortivpn reads it, and the folder disappears when the tunnel closes;
+- the app reads the certificate files as your user and sends the contents: the helper never opens a path
+  chosen in the interface;
+- the polkit rule uses `auth_admin_keep`: it asks for the administrator password and remembers it for a few minutes.
 
-O teste `sudo ./scripts/testar-helper.sh` confere tudo isso com um openfortivpn falso (só rode numa máquina
-descartável ou num contêiner; o CI roda a cada push).
+The test `sudo ./scripts/testar-helper.sh` checks all of this with a fake openfortivpn (run it only on a
+disposable machine or in a container; CI runs it on every push).
 
-Se quiser conectar sem digitar a senha, dá para criar uma regra do polkit liberando essa ação para seu
-usuário. Isso é mais cômodo, mas qualquer programa rodando como você passaria a poder abrir a VPN sem
-perguntar. Exemplo (`/etc/polkit-1/rules.d/50-travessia.rules`):
+If you want to connect without typing the password, you can create a polkit rule allowing this action for your
+user. It is more convenient, but any program running as you could then open the VPN without
+asking. Example (`/etc/polkit-1/rules.d/50-travessia.rules`):
 
 ```js
 polkit.addRule(function(action, subject) {
-  if (action.id == "app.travessia.vpn.connect" && subject.user == "SEU_USUARIO" && subject.active) {
+  if (action.id == "app.travessia.vpn.connect" && subject.user == "YOUR_USER" && subject.active) {
     return polkit.Result.YES;
   }
 });
 ```
 
-## Compilar
+## Building
 
-Pré-requisitos no Ubuntu 24.04:
+Requirements on Ubuntu 24.04:
 
 ```bash
 sudo apt install -y build-essential curl wget file pkg-config libssl-dev \
@@ -159,25 +164,25 @@ sudo apt install -y build-essential curl wget file pkg-config libssl-dev \
 # Rust: https://rustup.rs   Node.js 22: https://nodejs.org
 ```
 
-Na pasta do projeto:
+In the project folder:
 
 ```bash
 npm install
-npm run tauri build      # .deb e .AppImage em src-tauri/target/release/bundle/
+npm run tauri build      # .deb and .AppImage in src-tauri/target/release/bundle/
 ```
 
-Para desenvolver:
+For development:
 
 ```bash
-sudo ./scripts/instalar-helper.sh   # uma vez: helper e regra do polkit
+sudo ./scripts/instalar-helper.sh   # once: helper and polkit rule
 npm run tauri dev
 ```
 
-Testes:
+Tests:
 
 ```bash
 npm test                                  # interface
 cargo test --manifest-path src-tauri/Cargo.toml   # backend
 ```
 
-O teste de ponta a ponta do login SAML usa um gateway falso; veja `src-tauri/src/vpn/e2e.rs`.
+The end-to-end test of the SAML login uses a fake gateway; see `src-tauri/src/vpn/e2e.rs`.

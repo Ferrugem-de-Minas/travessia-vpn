@@ -1,3 +1,4 @@
+import { tr } from "./lib/i18n";
 import { listen } from "@tauri-apps/api/event";
 import { useEffect } from "react";
 import { api, errorText } from "./api/commands";
@@ -21,7 +22,7 @@ async function init() {
     await st.refreshSettings();
     const env = await api.environment();
     useApp.setState({ env });
-    if (env.openfortivpn_version) st.log(`openfortivpn ${env.openfortivpn_version} encontrado.`);
+    if (env.openfortivpn_version) st.log(tr(`openfortivpn ${env.openfortivpn_version} encontrado.`, `openfortivpn ${env.openfortivpn_version} found.`));
   } catch (e) {
     st.notify(errorText(e), "error");
   }
