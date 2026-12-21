@@ -8,6 +8,10 @@ A lightweight desktop client (Tauri 2 + Rust + React) for the **FortiGate SSL VP
 It is an independent app with its own name and look. It speaks the protocol the gateway expects and uses
 [openfortivpn](https://github.com/adrienverge/openfortivpn) to open the tunnel.
 
+> **Light on memory: Travessia uses about 56 MB of RAM.**
+> No Electron and no bundled Chromium: the window uses the WebKit that Linux already has, and the rest runs in Rust.
+> Measured on Ubuntu 24.04 after a day open, adding up every process of the app (PSS).
+
 The interface follows the system language: Portuguese or English.
 
 Travessia is not affiliated with or endorsed by Fortinet. "Fortinet", "FortiGate" and "FortiToken" are trademarks of Fortinet, Inc.
