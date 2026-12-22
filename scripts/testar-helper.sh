@@ -66,7 +66,7 @@ run() {
 }
 
 echo "versão do protocolo"
-check "imprime 2" '[ "$("$HELPER" version)" = 2 ]'
+check "imprime 3" '[ "$("$HELPER" version)" = 3 ]'
 
 echo "usuário e senha com código"
 run "password $(b64 'se cret=#1')"$'\n'"otp $(b64 123456)"$'\n'"end"$'\n' \

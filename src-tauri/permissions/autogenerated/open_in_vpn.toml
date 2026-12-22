@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-open-in-vpn"
+description = "Enables the open_in_vpn command without any pre-configured scope."
+commands.allow = ["open_in_vpn"]
+
+[[permission]]
+identifier = "deny-open-in-vpn"
+description = "Denies the open_in_vpn command without any pre-configured scope."
+commands.deny = ["open_in_vpn"]

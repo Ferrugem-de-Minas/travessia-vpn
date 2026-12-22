@@ -30,15 +30,10 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
             match id {
                 "open" => show_main(app),
                 "quit" => app.exit(0),
-                "disconnect" => {
-                    let app = app.clone();
-                    tauri::async_runtime::spawn(async move {
-                        let st = app.state::<AppState>();
-                        st.vpn.disconnect(&app).await;
-                    });
-                }
                 _ => {
-                    if let Some(profile) = id.strip_prefix("connect:") {
+                    if let Some(profile) = id.strip_prefix("disconnect:") {
+                        app.state::<AppState>().vpn.disconnect(app, profile);
+                    } else if let Some(profile) = id.strip_prefix("connect:") {
                         crate::commands::connect_or_ask(app, profile);
                     }
                 }
@@ -53,32 +48,32 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
     Ok(())
 }
 
+fn connected_names(state: &AppState) -> Vec<String> {
+    state.profiles.list().into_iter().filter(|p| state.vpn.status(&p.id).state == State::Connected).map(|p| p.name).collect()
+}
+
 fn build_menu(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
     let state = app.state::<AppState>();
-    let status = state.vpn.status();
     let profiles = state.profiles.list();
-    let name_of = |id: &Option<String>| {
-        id.as_ref().and_then(|id| profiles.iter().find(|p| &p.id == id)).map(|p| p.name.clone()).unwrap_or_default()
-    };
     let menu = Menu::new(app)?;
-    let headline = match status.state {
-        State::Connected => crate::trf!("Conectado: {}", "Connected: {}", name_of(&status.profile_id)),
-        State::Idle => crate::i18n::tr("Desconectado", "Disconnected").to_string(),
-        State::Error => crate::i18n::tr("Não conectado", "Not connected").to_string(),
-        _ => status.message.clone(),
+    let on: Vec<String> = connected_names(&state);
+    let headline = match on.len() {
+        0 => crate::i18n::tr("Desconectado", "Disconnected").to_string(),
+        _ => crate::trf!("Conectado: {}", "Connected: {}", on.join(", ")),
     };
     menu.append(&MenuItem::with_id(app, "status", headline, false, None::<&str>)?)?;
     menu.append(&PredefinedMenuItem::separator(app)?)?;
-    if status.state.is_free() {
-        for p in &profiles {
-            menu.append(&MenuItem::with_id(app, format!("connect:{}", p.id), crate::trf!("Conectar: {}", "Connect: {}", p.name), true, None::<&str>)?)?;
-        }
-        if profiles.is_empty() {
-            menu.append(&MenuItem::with_id(app, "none", crate::i18n::tr("Nenhum perfil", "No profiles"), false, None::<&str>)?)?;
-        }
-    } else {
-        let label = if status.state == State::Connected { crate::i18n::tr("Desconectar", "Disconnect") } else { crate::i18n::tr("Cancelar", "Cancel") };
-        menu.append(&MenuItem::with_id(app, "disconnect", label, true, None::<&str>)?)?;
+    for p in &profiles {
+        let status = state.vpn.status(&p.id);
+        let (action, label) = match status.state {
+            s if s.is_free() => ("connect", crate::trf!("Conectar: {}", "Connect: {}", p.name)),
+            State::Connected | State::Reconnecting => ("disconnect", crate::trf!("Desconectar: {}", "Disconnect: {}", p.name)),
+            _ => ("disconnect", crate::trf!("Cancelar: {}", "Cancel: {}", p.name)),
+        };
+        menu.append(&MenuItem::with_id(app, format!("{action}:{}", p.id), label, true, None::<&str>)?)?;
+    }
+    if profiles.is_empty() {
+        menu.append(&MenuItem::with_id(app, "none", crate::i18n::tr("Nenhum perfil", "No profiles"), false, None::<&str>)?)?;
     }
     menu.append(&PredefinedMenuItem::separator(app)?)?;
     menu.append(&MenuItem::with_id(app, "open", crate::i18n::tr("Abrir o Travessia", "Open Travessia"), true, None::<&str>)?)?;
@@ -89,16 +84,16 @@ fn build_menu(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
 /// Atualiza ícone, dica e menu. Chamado a cada mudança de estado ou de perfis.
 pub fn refresh(app: &AppHandle) {
     let Some(tray) = app.tray_by_id(TRAY_ID) else { return };
-    let status = app.state::<AppState>().vpn.status();
-    let on = status.state == State::Connected;
-    if let Ok(icon) = Image::from_bytes(if on { ICON_ON } else { ICON_OFF }) {
+    let state = app.state::<AppState>();
+    let names = connected_names(&state);
+    if let Ok(icon) = Image::from_bytes(if names.is_empty() { ICON_OFF } else { ICON_ON }) {
         let _ = tray.set_icon(Some(icon));
     }
-    let tip = match (&status.state, &status.ip) {
-        (State::Connected, Some(ip)) => crate::trf!("Travessia: conectado ({ip})", "Travessia: connected ({ip})"),
-        (State::Connected, None) => crate::i18n::tr("Travessia: conectado", "Travessia: connected").into(),
-        (State::Idle, _) => crate::i18n::tr("Travessia: desconectado", "Travessia: disconnected").into(),
-        _ => format!("Travessia: {}", status.message),
+    let busy = state.vpn.statuses().into_iter().find(|s| !s.state.is_free() && s.state != State::Connected);
+    let tip = match (names.is_empty(), busy) {
+        (_, Some(s)) => format!("Travessia: {}", s.message),
+        (false, _) => crate::trf!("Travessia: conectado ({})", "Travessia: connected ({})", names.join(", ")),
+        _ => crate::i18n::tr("Travessia: desconectado", "Travessia: disconnected").into(),
     };
     let _ = tray.set_tooltip(Some(tip));
     if let Ok(menu) = build_menu(app) {

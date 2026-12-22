@@ -14,6 +14,8 @@ pub struct Environment {
     pub helper_outdated: bool,
     pub openfortivpn_version: Option<String>,
     pub pkexec_installed: bool,
+    /// Dá internet normal ao espaço isolado.
+    pub slirp4netns_installed: bool,
 }
 
 pub fn check() -> Environment {
@@ -32,5 +34,6 @@ pub fn check() -> Environment {
         helper_path: path,
         openfortivpn_version: ofv,
         pkexec_installed: ["/usr/bin/pkexec", "/bin/pkexec"].iter().any(|p| Path::new(p).exists()),
+        slirp4netns_installed: Path::new("/usr/bin/slirp4netns").exists(),
     }
 }

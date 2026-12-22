@@ -1174,3 +1174,88 @@ input[type="checkbox"] {
     transition: none !important;
   }
 }
+
+/* Espaço isolado e diagnóstico */
+.space {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--panel-2);
+}
+.space-head {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.space-head span {
+  color: var(--muted);
+  font-size: 12.5px;
+}
+.space-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.space-actions input {
+  flex: 1 1 200px;
+  min-width: 0;
+}
+.space-programs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 12.5px;
+}
+.app-list {
+  max-height: 300px;
+  margin: 12px 0 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+.app-list button {
+  width: 100%;
+  justify-content: flex-start;
+  border-color: transparent;
+  background: transparent;
+  text-align: left;
+}
+.app-list button:hover {
+  background: var(--hover);
+}
+.steps {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.steps li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.steps li > span {
+  flex: 1 1 240px;
+}
+.steps .ok svg {
+  color: var(--ok);
+}
+.steps .warn svg {
+  color: var(--amber);
+}
+.steps .fail svg {
+  color: var(--danger);
+}
+.section-hint {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12.5px;
+}

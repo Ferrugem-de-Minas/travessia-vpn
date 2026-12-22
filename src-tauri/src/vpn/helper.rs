@@ -1,16 +1,18 @@
 //! Conversa com o `travessia-helper`, a única parte que roda como root (via pkexec).
 //!
-//! Protocolo 2:
+//! Protocolo 3:
 //! - argumentos: `connect --host H --port P [--realm R] [--username U] [--trusted-cert D]...
-//!   [--no-dns] [--no-routes] [--half-internet-routes] [--persistent S]`;
+//!   [--no-dns] [--no-routes] [--half-internet-routes] [--persistent S] [--split-dns]
+//!   [--dns-domain D]... [--isolated ID [--direct-internet]]`;
 //! - entrada padrão: uma linha `<nome> <base64>` por segredo (cookie, password, otp, cert, key,
 //!   pempass) e depois `end`. Segredos nunca vão na linha de comando, para não aparecer no `ps`;
-//! - em seguida a entrada vira canal de controle: `stop` ou o fim da entrada derrubam o túnel.
+//! - em seguida a entrada vira canal de controle: `run` abre um programa no espaço
+//!   isolado (ver `launch`), e `stop` ou o fim da entrada derrubam o túnel.
 
 use crate::domain::profile::{Profile, RECONNECT_INTERVAL};
 use base64::{engine::general_purpose::STANDARD, Engine};
 
-pub const PROTOCOL: u32 = 2;
+pub const PROTOCOL: u32 = 3;
 pub const DEFAULT_PATH: &str = "/usr/lib/travessia-vpn/travessia-helper";
 
 /// Caminho do helper. Em desenvolvimento dá para apontar outro com TRAVESSIA_HELPER.
@@ -25,6 +27,10 @@ pub fn installed_protocol(path: &str) -> Option<u32> {
         return None;
     }
     String::from_utf8_lossy(&out.stdout).trim().parse().ok()
+}
+
+pub fn encode(bytes: &[u8]) -> String {
+    STANDARD.encode(bytes)
 }
 
 /// O que vai pela entrada padrão do helper.
@@ -84,6 +90,19 @@ pub fn args(p: &Profile) -> Vec<String> {
     if p.can_stay_up() {
         a.extend(["--persistent".into(), RECONNECT_INTERVAL.to_string()]);
     }
+    if p.isolated {
+        a.extend(["--isolated".into(), p.space_id()]);
+        if p.direct_internet {
+            a.push("--direct-internet".into());
+        }
+    } else if p.set_dns && p.split_dns {
+        a.push("--split-dns".into());
+    }
+    if p.set_dns {
+        for d in &p.dns_domains {
+            a.extend(["--dns-domain".into(), d.clone()]);
+        }
+    }
     a
 }
 
@@ -112,6 +131,17 @@ mod tests {
             args(&p).join(" "),
             "connect --host vpn.ex.com --port 10443 --realm colab --username maria --no-dns --half-internet-routes --persistent 10"
         );
+    }
+
+    #[test]
+    fn isolated_and_split_dns_args() {
+        let mut p = sample();
+        p.split_dns = true;
+        p.dns_domains = vec!["corp.ex.com".into()];
+        assert!(args(&p).join(" ").ends_with("--split-dns --dns-domain corp.ex.com"));
+        p.isolated = true;
+        let a = args(&p).join(" ");
+        assert!(a.ends_with(&format!("--isolated {} --direct-internet --dns-domain corp.ex.com", p.space_id())), "{a}");
     }
 
     #[test]

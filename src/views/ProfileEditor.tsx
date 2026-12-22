@@ -30,6 +30,7 @@ function Editor({ profile }: { profile: Profile | null }) {
   const [p, setP] = useState<Profile>(profile ?? emptyProfile());
   const [gateway, setGateway] = useState(profile ? profile.host : "");
   const [certs, setCerts] = useState((profile?.trusted_certs ?? []).join("\n"));
+  const [domains, setDomains] = useState((profile?.dns_domains ?? []).join("\n"));
   const [autoConnect, setAutoConnect] = useState(!!profile && settings?.auto_connect_id === profile.id);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -49,6 +50,7 @@ function Editor({ profile }: { profile: Profile | null }) {
       host,
       port: port ?? p.port,
       trusted_certs: certs.split(/\s+/).filter(Boolean),
+      dns_domains: domains.split(/[\s,;]+/).filter(Boolean),
     };
     setBusy(true);
     try {
@@ -183,6 +185,31 @@ function Editor({ profile }: { profile: Profile | null }) {
           </div>
         )}
 
+        <div className="section-title">{tr("Onde a VPN vale", "Where the VPN applies")}</div>
+        <div className="segmented">
+          <button type="button" aria-pressed={!p.isolated} className={p.isolated ? "" : "on"} onClick={() => up({ isolated: false })}>
+            {tr("Computador inteiro", "Whole computer")}
+          </button>
+          <button type="button" aria-pressed={p.isolated} className={p.isolated ? "on" : ""} onClick={() => up({ isolated: true })}>
+            {tr("Só nos programas que eu escolher", "Only in the apps I choose")}
+          </button>
+        </div>
+        <p className="section-hint">
+          {p.isolated
+            ? tr("Espaço isolado: dá para ligar várias VPNs ao mesmo tempo, até com a mesma faixa de IP. Se a VPN cair, esses programas não vazam os acessos da empresa para fora.", "Isolated space: you can turn on several VPNs at once, even with the same IP range. If the VPN drops, these apps don't leak company access outside.")
+            : tr("Como nos outros clientes: todos os programas passam a enxergar a rede da empresa.", "As in other clients: every app can see the company network.")}
+        </p>
+        {p.isolated && (
+          <div className="toggles">
+            <Toggle
+              checked={p.direct_internet}
+              onChange={(v) => up({ direct_internet: v })}
+              label={tr("Internet normal no espaço isolado", "Normal internet in the isolated space")}
+              hint={tr("Sites de fora abrem pela sua conexão. Se a empresa manda tudo pela VPN, isso é respeitado.", "Outside sites open through your connection. If the company sends everything through the VPN, that is respected.")}
+            />
+          </div>
+        )}
+
         <div className="section-title">{tr("Opções", "Options")}</div>
         <div className="toggles">
           {p.auth !== "saml" && (
@@ -215,6 +242,15 @@ function Editor({ profile }: { profile: Profile | null }) {
           <div className="toggles">
             <Toggle checked={p.set_dns} onChange={(v) => up({ set_dns: v })} label={tr("Usar o DNS da VPN", "Use the VPN's DNS")} hint={tr("Nomes internos da empresa passam a resolver.", "The company's internal names will resolve.")} />
             <Toggle checked={p.set_routes} onChange={(v) => up({ set_routes: v })} label={tr("Aplicar as rotas da VPN", "Apply the VPN routes")} />
+            {!p.isolated && (
+              <Toggle
+                checked={p.split_dns}
+                onChange={(v) => up({ split_dns: v })}
+                label={tr("DNS dividido", "Split DNS")}
+                hint={tr("Só os domínios da empresa perguntam ao DNS da VPN; o resto usa o seu.", "Only the company's domains ask the VPN's DNS; the rest uses yours.")}
+                disabled={!p.set_dns}
+              />
+            )}
             <Toggle
               checked={p.half_internet_routes}
               onChange={(v) => up({ half_internet_routes: v })}
@@ -229,6 +265,14 @@ function Editor({ profile }: { profile: Profile | null }) {
                 <input type="number" min={1024} max={65535} value={p.saml_port} onChange={(e) => up({ saml_port: Number(e.target.value) })} />
               </label>
             )}
+            <label className="field">
+              <span>{tr("Avisar o fim da sessão (horas)", "Session end notice (hours)")}</span>
+              <input type="number" min={0} max={168} value={p.session_hours} onChange={(e) => up({ session_hours: Number(e.target.value) })} title={tr("Quantas horas o gateway deixa a sessão aberta. O aviso vem 10 minutos antes. 0 desliga.", "How many hours the gateway keeps the session open. The notice comes 10 minutes earlier. 0 turns it off.")} />
+            </label>
+            <label className="field span-4">
+              <span>{tr("Domínios da empresa (além dos que o gateway informa)", "Company domains (besides the ones the gateway provides)")}</span>
+              <textarea rows={2} value={domains} onChange={(e) => setDomains(e.target.value)} spellCheck={false} placeholder="corp.example.com" />
+            </label>
             <label className="field span-4">
               <span>{tr("Certificados confiáveis do gateway (SHA-256, um por linha)", "Trusted gateway certificates (SHA-256, one per line)")}</span>
               <textarea rows={2} value={certs} onChange={(e) => setCerts(e.target.value)} spellCheck={false} placeholder={tr("Só se o gateway usa certificado próprio", "Only if the gateway uses its own certificate")} />

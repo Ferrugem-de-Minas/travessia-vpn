@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-space-programs"
+description = "Enables the space_programs command without any pre-configured scope."
+commands.allow = ["space_programs"]
+
+[[permission]]
+identifier = "deny-space-programs"
+description = "Denies the space_programs command without any pre-configured scope."
+commands.deny = ["space_programs"]

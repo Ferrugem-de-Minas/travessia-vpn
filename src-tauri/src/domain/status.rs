@@ -38,9 +38,18 @@ pub struct Status {
     pub untrusted_digest: Option<String>,
     /// Quando o túnel subiu (segundos desde 1970).
     pub since: Option<u64>,
+    /// Quando o gateway deve encerrar a sessão, se o perfil diz a duração.
+    pub expires_at: Option<u64>,
+    /// A VPN vale só para os programas abertos no espaço isolado dela.
+    pub isolated: bool,
 }
 
 impl Status {
+    /// Estado inicial de um perfil.
+    pub fn of(profile_id: &str, message: &str) -> Self {
+        Status { profile_id: Some(profile_id.into()), ..Status::idle(message) }
+    }
+
     pub fn idle(message: &str) -> Self {
         Status {
             state: State::Idle,
@@ -51,6 +60,8 @@ impl Status {
             dns: Vec::new(),
             untrusted_digest: None,
             since: None,
+            expires_at: None,
+            isolated: false,
         }
     }
 }

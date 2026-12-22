@@ -73,6 +73,20 @@ pub struct Profile {
     /// Reconecta sozinho se o túnel cair.
     #[serde(default)]
     pub always_up: bool,
+    /// Espaço isolado: a VPN vale só para os programas abertos nela; o resto do computador não muda.
+    #[serde(default)]
+    pub isolated: bool,
+    /// No espaço isolado, o que não é da empresa sai pela internet normal.
+    #[serde(default = "default_true")]
+    pub direct_internet: bool,
+    /// DNS dividido: só os domínios da empresa perguntam ao DNS da VPN.
+    #[serde(default)]
+    pub split_dns: bool,
+    #[serde(default)]
+    pub dns_domains: Vec<String>,
+    /// Quantas horas o gateway deixa uma sessão aberta (0 = não avisar antes de acabar).
+    #[serde(default)]
+    pub session_hours: u32,
 }
 
 /// Segundos entre tentativas quando "sempre conectado" está ligado.
@@ -95,6 +109,15 @@ impl Profile {
             .collect();
         certs.dedup();
         self.trusted_certs = certs;
+        let mut domains: Vec<String> = self
+            .dns_domains
+            .iter()
+            .map(|d| d.trim().trim_start_matches(['~', '*', '.']).trim_end_matches('.').to_lowercase())
+            .filter(|d| !d.is_empty())
+            .collect();
+        domains.sort();
+        domains.dedup();
+        self.dns_domains = domains;
         self
     }
 
@@ -137,7 +160,22 @@ impl Profile {
                 return Err(crate::trf!("Impressão digital de certificado inválida: {d}", "Invalid certificate fingerprint: {d}"));
             }
         }
+        if self.dns_domains.len() > 32 {
+            return Err(crate::i18n::tr("São no máximo 32 domínios da empresa.", "There can be at most 32 company domains.").into());
+        }
+        if let Some(d) = self.dns_domains.iter().find(|d| !is_valid_host(d)) {
+            return Err(crate::trf!("Domínio inválido: {d}", "Invalid domain: {d}"));
+        }
+        if self.session_hours > 168 {
+            return Err(crate::i18n::tr("A duração da sessão vai de 0 a 168 horas.", "The session length goes from 0 to 168 hours.").into());
+        }
         Ok(())
+    }
+
+    /// Nome curto e estável do espaço isolado deste perfil (o helper só aceita letras e números).
+    pub fn space_id(&self) -> String {
+        use sha2::{Digest, Sha256};
+        hex::encode(Sha256::digest(self.id.as_bytes()))[..10].to_string()
     }
 
     /// O openfortivpn só consegue reconectar sozinho quando não precisa de um código novo.
@@ -191,6 +229,11 @@ pub fn sample() -> Profile {
         set_routes: true,
         half_internet_routes: false,
         always_up: false,
+        isolated: false,
+        direct_internet: true,
+        split_dns: false,
+        dns_domains: vec![],
+        session_hours: 0,
     }
 }
 
@@ -232,6 +275,7 @@ mod tests {
         let p: Profile = serde_json::from_str(old).unwrap();
         assert_eq!(p.auth, AuthKind::Saml);
         assert!(!p.always_up);
+        assert!(!p.isolated && p.direct_internet && !p.split_dns);
         assert!(p.validate().is_ok());
     }
 
@@ -254,7 +298,10 @@ mod tests {
         let mut p = sample();
         p.host = "  VPN.Ex.com ".into();
         p.trusted_certs = vec![format!(" {} ", "AB:".repeat(32).trim_end_matches(':'))];
+        p.dns_domains = vec!["*.Corp.Ex.com ".into(), "~corp.ex.com".into(), "".into()];
         let p = p.normalized();
+        assert_eq!(p.dns_domains, ["corp.ex.com"]);
+        assert!(p.space_id().len() <= 12);
         assert_eq!(p.host, "vpn.ex.com");
         assert_eq!(p.trusted_certs[0], "ab".repeat(32));
     }

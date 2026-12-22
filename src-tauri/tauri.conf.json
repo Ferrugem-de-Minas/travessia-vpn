@@ -48,6 +48,11 @@
           "pkexec | policykit-1",
           "libayatana-appindicator3-1"
         ],
+        "recommends": [
+          "slirp4netns",
+          "iproute2",
+          "dbus-daemon | dbus"
+        ],
         "files": {
           "/usr/lib/travessia-vpn/travessia-helper": "../packaging/travessia-helper",
           "/usr/share/polkit-1/actions/app.travessia.vpn.policy": "../packaging/app.travessia.vpn.policy"

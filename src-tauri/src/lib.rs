@@ -35,9 +35,50 @@ pub struct AppState {
     pub vpn: VpnManager,
 }
 
+/// `travessia-vpn diagnose`: o diagnóstico, rodado dentro do espaço isolado.
+pub fn diagnose(args: &[String]) {
+    vpn::diagnose::main(args)
+}
+
+/// Quanto antes do fim da sessão avisar.
+const EXPIRY_NOTICE: u64 = 10 * 60;
+
+/// Avisa quando faltar pouco para o gateway encerrar a sessão, se ela ainda for a mesma.
+/// Olha o relógio a cada tanto porque um sono longo não conta o tempo com o computador suspenso.
+fn watch_expiry(app: &AppHandle, id: String, expires_at: u64) {
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        loop {
+            tokio::time::sleep(std::time::Duration::from_secs(20)).await;
+            let state = app.state::<AppState>();
+            if state.vpn.status(&id).expires_at != Some(expires_at) {
+                return;
+            }
+            let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+            if now + EXPIRY_NOTICE < expires_at {
+                continue;
+            }
+            if now < expires_at && state.settings.get().notifications {
+                let name = state.profiles.get(&id).map(|p| p.name).unwrap_or_else(|| "VPN".into());
+                let minutes = (expires_at - now).div_ceil(60);
+                let _ = app
+                    .notification()
+                    .builder()
+                    .title(crate::trf!("{name}: a sessão acaba em {minutes} min", "{name}: the session ends in {minutes} min"))
+                    .body(crate::i18n::tr("Salve o que estiver fazendo. Reconecte agora para não cair no meio.", "Save your work. Reconnect now so it doesn't drop in the middle."))
+                    .show();
+            }
+            return;
+        }
+    });
+}
+
 /// Cada mudança de estado atualiza a bandeja e, se for o caso, avisa o usuário.
 fn on_status(app: &AppHandle, old: &Status, new: &Status) {
     tray::refresh(app);
+    if let (Some(id), Some(at)) = (&new.profile_id, new.expires_at.filter(|_| new.expires_at != old.expires_at)) {
+        watch_expiry(app, id.clone(), at);
+    }
     let state = app.state::<AppState>();
     if !state.settings.get().notifications || old.state == new.state {
         return;
@@ -50,7 +91,7 @@ fn on_status(app: &AppHandle, old: &Status, new: &Status) {
         .map(|p| p.name)
         .unwrap_or_else(|| "VPN".into());
     let (title, body) = match (old.state, new.state) {
-        (State::Reconnecting, State::Connected) => (format!("{name}: reconectado"), new.ip.clone().unwrap_or_default()),
+        (State::Reconnecting, State::Connected) => (crate::trf!("{name}: reconectado", "{name}: reconnected"), new.ip.clone().unwrap_or_default()),
         (_, State::Connected) => (crate::trf!("Conectado a {name}", "Connected to {name}"), new.ip.as_ref().map(|ip| crate::trf!("IP na VPN: {ip}", "VPN IP: {ip}")).unwrap_or_default()),
         (State::Connected, State::Reconnecting) => (crate::trf!("{name}: a conexão caiu", "{name}: the connection dropped"), crate::i18n::tr("Tentando reconectar...", "Trying to reconnect...").into()),
         (State::Connected | State::Reconnecting, State::Error) => (crate::trf!("{name}: a VPN caiu", "{name}: the VPN dropped"), new.message.clone()),
@@ -106,7 +147,11 @@ pub fn run() {
             commands::trust_certificate,
             commands::connect,
             commands::disconnect,
-            commands::get_status,
+            commands::get_statuses,
+            commands::open_in_vpn,
+            commands::list_apps,
+            commands::space_programs,
+            commands::diagnose,
             commands::get_traffic,
             commands::saved_secrets,
             commands::forget_secrets,

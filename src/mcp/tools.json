@@ -1,7 +1,7 @@
 [
   {
     "name": "view_status",
-    "description": "Shows the VPN state: connected profile, VPN IP, DNS, interface, traffic, time connected and the last error.",
+    "description": "Shows the state of every VPN: connected profiles, what each one applies to, apps in isolated spaces, VPN IP, DNS, interface, traffic, time connected and the last error.",
     "inputSchema": {
       "type": "object",
       "properties": {},
@@ -113,6 +113,31 @@
           "type": "boolean",
           "description": "Reconnect automatically if the connection drops."
         },
+        "isolated": {
+          "type": "boolean",
+          "description": "Isolated space: the VPN applies only to the apps opened with open_in_vpn, and the rest of the computer does not change. Several isolated VPNs can be connected at once, even with the same IP range."
+        },
+        "isolated_internet": {
+          "type": "boolean",
+          "description": "In the isolated space, let what is not from the company use the normal internet (true by default)."
+        },
+        "split_dns": {
+          "type": "boolean",
+          "description": "Only the company's domains ask the VPN's DNS; the rest uses the computer's DNS. For profiles that are not isolated."
+        },
+        "company_domains": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Company domains, besides the ones the gateway provides. Replaces the list."
+        },
+        "session_hours": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 168,
+          "description": "How many hours the gateway keeps a session open, to warn 10 minutes before it ends. 0 turns the warning off."
+        },
         "connect_on_open": {
           "type": "boolean",
           "description": "Connect to this profile when the app opens. Only one profile can have it."
@@ -220,6 +245,31 @@
           "type": "boolean",
           "description": "Reconnect automatically if the connection drops."
         },
+        "isolated": {
+          "type": "boolean",
+          "description": "Isolated space: the VPN applies only to the apps opened with open_in_vpn, and the rest of the computer does not change. Several isolated VPNs can be connected at once, even with the same IP range."
+        },
+        "isolated_internet": {
+          "type": "boolean",
+          "description": "In the isolated space, let what is not from the company use the normal internet (true by default)."
+        },
+        "split_dns": {
+          "type": "boolean",
+          "description": "Only the company's domains ask the VPN's DNS; the rest uses the computer's DNS. For profiles that are not isolated."
+        },
+        "company_domains": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Company domains, besides the ones the gateway provides. Replaces the list."
+        },
+        "session_hours": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 168,
+          "description": "How many hours the gateway keeps a session open, to warn 10 minutes before it ends. 0 turns the warning off."
+        },
         "connect_on_open": {
           "type": "boolean",
           "description": "Connect to this profile when the app opens. Only one profile can have it."
@@ -260,7 +310,7 @@
   },
   {
     "name": "connect",
-    "description": "Connects to the VPN and waits for the result. The user confirms in the Travessia window, types there the password or code that is missing, and completes the login in the browser when the profile uses single sign-on. The system may also ask for the computer password.",
+    "description": "Connects to a VPN and waits for the result. Only one VPN can cover the whole computer; isolated ones can be connected together with any other. The user confirms in the Travessia window, types there the password or code that is missing, and completes the login in the browser when the profile uses single sign-on. The system may also ask for the computer password.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -288,7 +338,12 @@
     "description": "Disconnects the VPN, or cancels a connection in progress. The user confirms in the Travessia window.",
     "inputSchema": {
       "type": "object",
-      "properties": {},
+      "properties": {
+        "profile": {
+          "type": "string",
+          "description": "Id or name of the profile. Not needed when there is only one candidate."
+        }
+      },
       "additionalProperties": false
     },
     "annotations": {
@@ -298,11 +353,92 @@
     }
   },
   {
+    "name": "list_apps",
+    "description": "Lists the installed apps that open_in_vpn can open.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "search": {
+          "type": "string",
+          "description": "Part of the name."
+        }
+      },
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "open_in_vpn",
+    "description": "Opens an app inside the isolated space of a connected VPN, so that only it uses the VPN. The user confirms in the Travessia window.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "profile": {
+          "type": "string",
+          "description": "Id or name of the profile."
+        },
+        "app": {
+          "type": "string",
+          "description": "\"browser\", \"terminal\", or the id or name of an app from list_apps."
+        },
+        "url": {
+          "type": "string",
+          "description": "Address to open, with app \"browser\"."
+        }
+      },
+      "required": [
+        "profile",
+        "app"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "openWorldHint": true
+    }
+  },
+  {
+    "name": "diagnose",
+    "description": "Finds out why an address does not open through a connected VPN: DNS, routes and the server port. The explanation follows the language of the interface.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "profile": {
+          "type": "string",
+          "description": "Id or name of the profile. Not needed when only one VPN is connected."
+        },
+        "address": {
+          "type": "string",
+          "description": "Address that does not open, such as jira.company.com or 10.0.0.5:22. Without it, only the VPN's DNS is checked."
+        },
+        "apply_fix": {
+          "type": "boolean",
+          "description": "Change the profile with the suggested fix (false by default)."
+        }
+      },
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "openWorldHint": false
+    }
+  },
+  {
     "name": "trust_certificate",
     "description": "Trusts the gateway certificate that the last connection refused. The user checks the fingerprint and confirms in the Travessia window.",
     "inputSchema": {
       "type": "object",
       "properties": {
+        "profile": {
+          "type": "string",
+          "description": "Id or name of the profile. Not needed when there is only one candidate."
+        },
         "connect": {
           "type": "boolean",
           "description": "Connect again right after (false by default)."
@@ -379,7 +515,7 @@
   },
   {
     "name": "check_system",
-    "description": "Checks what the VPN needs on this computer: openfortivpn, pkexec and the connection component.",
+    "description": "Checks what the VPN needs on this computer: openfortivpn, pkexec, slirp4netns and the connection component.",
     "inputSchema": {
       "type": "object",
       "properties": {},

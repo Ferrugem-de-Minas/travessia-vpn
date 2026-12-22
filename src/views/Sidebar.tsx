@@ -8,7 +8,7 @@ import { useApp } from "../state/store";
 export function Sidebar() {
   const profiles = useApp((s) => s.profiles);
   const selectedId = useApp((s) => s.selectedId);
-  const status = useApp((s) => s.status);
+  const statuses = useApp((s) => s.statuses);
   const select = useApp((s) => s.select);
   const edit = useApp((s) => s.edit);
   const openSettings = useApp((s) => s.openSettings);
@@ -32,8 +32,8 @@ export function Sidebar() {
 
       <ul className="profile-list">
         {profiles.map((p) => {
-          const mine = status.profile_id === p.id;
-          const t = mine ? tone(status.state) : "off";
+          const status = statuses[p.id];
+          const t = status ? tone(status.state) : "off";
           return (
             <li key={p.id}>
               <button className={`profile-item ${p.id === selectedId ? "active" : ""}`} onClick={() => select(p.id)}>
@@ -44,7 +44,7 @@ export function Sidebar() {
                   <span className="profile-name">{p.name}</span>
                   <span className="profile-host">{p.host}</span>
                 </span>
-                {t !== "off" && <span className={`led ${t}`} title={status.message} />}
+                {t !== "off" && <span className={`led ${t}`} title={status?.message} />}
               </button>
             </li>
           );
@@ -64,12 +64,14 @@ export function Sidebar() {
 
 function EnvWarning() {
   const env = useApp((s) => s.env);
+  const isolated = useApp((s) => s.profiles.some((p) => p.isolated && p.direct_internet));
   if (!env) return null;
   const items: { title: string; fix: string }[] = [];
   if (!env.openfortivpn_version) items.push({ title: tr("openfortivpn não instalado", "openfortivpn not installed"), fix: "sudo apt install openfortivpn" });
   if (!env.pkexec_installed) items.push({ title: tr("pkexec não instalado", "pkexec not installed"), fix: "sudo apt install pkexec" });
   if (!env.helper_installed) items.push({ title: tr("Componente de conexão ausente", "Connection component missing"), fix: "sudo ./scripts/instalar-helper.sh" });
   else if (env.helper_outdated) items.push({ title: tr("Componente de conexão antigo", "Connection component outdated"), fix: "sudo ./scripts/instalar-helper.sh" });
+  if (!env.slirp4netns_installed && isolated) items.push({ title: tr("Sem internet no espaço isolado", "No internet in the isolated space"), fix: "sudo apt install slirp4netns" });
   if (!items.length) return null;
   return (
     <div className="env-warning" role="alert">

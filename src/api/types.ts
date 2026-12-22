@@ -21,6 +21,13 @@ export interface Profile {
   set_routes: boolean;
   half_internet_routes: boolean;
   always_up: boolean;
+  /** A VPN vale só para os programas abertos no espaço dela. */
+  isolated: boolean;
+  direct_internet: boolean;
+  split_dns: boolean;
+  dns_domains: string[];
+  /** 0 = não avisar antes de a sessão acabar. */
+  session_hours: number;
 }
 
 export type VpnState =
@@ -43,11 +50,29 @@ export interface Status {
   dns: string[];
   untrusted_digest: string | null;
   since: number | null;
+  expires_at: number | null;
+  isolated: boolean;
+}
+
+export interface DesktopApp {
+  id: string;
+  name: string;
+}
+
+export type SpaceTarget = { kind: "terminal" } | { kind: "browser"; url?: string } | { kind: "app"; id: string };
+
+export type DiagnoseFix = { kind: "use_vpn_dns" } | { kind: "use_vpn_routes" } | { kind: "add_domain"; domain: string };
+
+export interface DiagnoseStep {
+  level: "ok" | "warn" | "fail";
+  text: string;
+  fix: DiagnoseFix | null;
 }
 
 export interface LogLine {
   line: string;
   level: "info" | "warn" | "error";
+  profile_id?: string;
 }
 
 export interface Traffic {
@@ -62,6 +87,7 @@ export interface Environment {
   helper_outdated: boolean;
   openfortivpn_version: string | null;
   pkexec_installed: boolean;
+  slirp4netns_installed: boolean;
 }
 
 export interface Settings {
@@ -103,5 +129,10 @@ export function emptyProfile(): Profile {
     set_routes: true,
     half_internet_routes: false,
     always_up: false,
+    isolated: false,
+    direct_internet: true,
+    split_dns: false,
+    dns_domains: [],
+    session_hours: 0,
   };
 }

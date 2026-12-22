@@ -5,17 +5,21 @@ import type { Profile, Traffic } from "../api/types";
 import { Icon } from "../components/Icon";
 import { formatBytes, formatDuration, formatRate } from "../lib/format";
 import { authIcon, authLabel, stateLabel, tone } from "../lib/labels";
-import { useApp } from "../state/store";
+import { useApp, useStatus } from "../state/store";
+import { DiagnosePanel } from "./DiagnosePanel";
 import { LogPanel } from "./LogPanel";
+import { SpacePanel } from "./SpacePanel";
 
 export function ConnectionView({ profile }: { profile: Profile }) {
-  const status = useApp((s) => s.status);
+  const status = useStatus(profile.id);
+  const statuses = useApp((s) => s.statuses);
+  const profiles = useApp((s) => s.profiles);
   const edit = useApp((s) => s.edit);
   const autoId = useApp((s) => s.settings?.auto_connect_id);
-  const mine = !status.profile_id || status.profile_id === profile.id;
-  const state = mine ? status.state : "idle";
-  const otherBusy = !mine && !["idle", "error"].includes(status.state);
+  const state = status.state;
   const free = state === "idle" || state === "error";
+  // Só uma VPN pode valer para o computador inteiro; as isoladas convivem com qualquer outra.
+  const blocker = free && !profile.isolated ? profiles.find((p) => p.id !== profile.id && statuses[p.id] && !statuses[p.id].isolated && !["idle", "error"].includes(statuses[p.id].state)) : undefined;
 
   return (
     <div className="connection">
@@ -35,26 +39,34 @@ export function ConnectionView({ profile }: { profile: Profile }) {
                 <Icon name="infinity" size={12} />{tr(" Sempre conectado", " Always connected")}
               </span>
             )}
+            {profile.isolated && (
+              <span className="chip accent" title={tr("Só os programas abertos aqui usam a VPN", "Only the apps opened here use the VPN")}>
+                <Icon name="lock" size={12} />{tr(" Espaço isolado", " Isolated space")}
+              </span>
+            )}
             {autoId === profile.id && <span className="chip">{tr("Conecta ao abrir", "Connects on open")}</span>}
           </div>
         </div>
-        <button className="ghost" onClick={() => edit(profile)} disabled={!free && mine}>
+        <button className="ghost" onClick={() => edit(profile)} disabled={!free}>
           <Icon name="edit" size={14} />{tr(" Editar", " Edit")}
         </button>
       </header>
 
-      <Hero profile={profile} state={state} otherBusy={otherBusy} />
+      <Hero profile={profile} state={state} blocker={blocker?.name} />
 
-      {mine && state === "error" && status.untrusted_digest && <CertTrust profile={profile} digest={status.untrusted_digest} />}
-      {mine && (state === "connected" || state === "reconnecting") && <Details />}
+      {state === "error" && status.untrusted_digest && <CertTrust profile={profile} digest={status.untrusted_digest} />}
+      {state === "connected" && status.isolated && <SpacePanel key={`s${profile.id}`} profile={profile} />}
+      {(state === "connected" || state === "reconnecting") && <Details key={profile.id} id={profile.id} />}
+      {state === "connected" && <DiagnosePanel key={`d${profile.id}`} profile={profile} />}
 
-      <LogPanel />
+      <LogPanel profileId={profile.id} />
     </div>
   );
 }
 
-function Hero({ profile, state, otherBusy }: { profile: Profile; state: string; otherBusy: boolean }) {
-  const status = useApp((s) => s.status);
+function Hero({ profile, state, blocker }: { profile: Profile; state: string; blocker?: string }) {
+  const status = useStatus(profile.id);
+  const otherBusy = !!blocker;
   const notify = useApp((s) => s.notify);
   const log = useApp((s) => s.log);
   const t = tone(state as never);
@@ -69,22 +81,22 @@ function Hero({ profile, state, otherBusy }: { profile: Profile; state: string; 
     api.savedSecrets(profile.id).then(setSaved).catch(() => {});
   }, [profile.id]);
 
-  const message = otherBusy ? tr("Outro perfil está conectado. Desconecte-o antes.", "Another profile is connected. Disconnect it first.") : status.message !== stateLabel[status.state] ? status.message : "";
+  const message = otherBusy ? tr(`"${blocker}" já vale para o computador inteiro. Desconecte-a, ou ative o espaço isolado neste perfil para usar as duas.`, `"${blocker}" already covers the whole computer. Disconnect it, or turn on the isolated space in this profile to use both.`) : status.message !== stateLabel[status.state] ? status.message : "";
 
   const go = async () => {
     setBusy(true);
     try {
       if (free) {
-        log(tr(`Conectando em ${profile.host}:${profile.port}...`, `Connecting to ${profile.host}:${profile.port}...`));
+        log(tr(`Conectando em ${profile.host}:${profile.port}...`, `Connecting to ${profile.host}:${profile.port}...`), "info", profile.id);
         await api.connect(profile.id, creds);
         setCreds((c) => ({ ...c, password: "", otp: "", passphrase: "" }));
         if (creds.remember && (creds.password || creds.passphrase)) setSaved(await api.savedSecrets(profile.id));
       } else {
-        await api.disconnect();
+        await api.disconnect(profile.id);
       }
     } catch (e) {
       notify(errorText(e), "error");
-      log(errorText(e), "error");
+      log(errorText(e), "error", profile.id);
     } finally {
       setBusy(false);
     }
@@ -207,8 +219,8 @@ function CertTrust({ profile, digest }: { profile: Profile; digest: string }) {
   );
 }
 
-function Details() {
-  const status = useApp((s) => s.status);
+function Details({ id: profileId }: { id: string }) {
+  const status = useStatus(profileId);
   const [now, setNow] = useState(Date.now());
   const [traffic, setTraffic] = useState<Traffic | null>(null);
   const [rate, setRate] = useState({ rx: 0, tx: 0 });
@@ -217,9 +229,12 @@ function Details() {
   useEffect(() => {
     const tick = async () => {
       setNow(Date.now());
-      const v = await api.traffic().catch(() => null);
+      const v = await api.traffic(profileId).catch(() => null);
       if (v) {
         const t = Date.now();
+        // O espaço isolado conta de 2 em 2 segundos: só recalcula quando chega um número novo ou passa disso.
+        const same = last.current && last.current.v.rx_bytes === v.rx_bytes && last.current.v.tx_bytes === v.tx_bytes;
+        if (same && t - last.current!.t < 2500) return setTraffic(v);
         if (last.current) {
           const dt = (t - last.current.t) / 1000;
           setRate({ rx: (v.rx_bytes - last.current.v.rx_bytes) / dt, tx: (v.tx_bytes - last.current.v.tx_bytes) / dt });
@@ -235,7 +250,7 @@ function Details() {
 
   const up = status.since ? formatDuration(now / 1000 - status.since) : "—";
   const cells = [
-    { icon: "clock" as const, label: tr("Tempo conectado", "Time connected"), value: up },
+    { icon: "clock" as const, label: tr("Tempo conectado", "Time connected"), value: up, sub: status.expires_at ? tr(`Sessão acaba em ${formatDuration(status.expires_at - now / 1000)}`, `Session ends in ${formatDuration(status.expires_at - now / 1000)}`) : "" },
     { icon: "arrowDown" as const, label: tr("Recebido", "Received"), value: traffic ? formatBytes(traffic.rx_bytes) : "—", sub: traffic ? formatRate(rate.rx) : "" },
     { icon: "arrowUp" as const, label: tr("Enviado", "Sent"), value: traffic ? formatBytes(traffic.tx_bytes) : "—", sub: traffic ? formatRate(rate.tx) : "" },
     { icon: "globe" as const, label: tr("IP na VPN", "VPN IP"), value: status.ip ?? "—", mono: true },

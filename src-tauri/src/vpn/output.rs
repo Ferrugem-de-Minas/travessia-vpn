@@ -25,6 +25,12 @@ pub struct Parsed {
     pub last_error: Option<String>,
 }
 
+/// Linha `travessia-stats <recebidos> <enviados>` do helper, no espaço isolado.
+pub fn stats(line: &str) -> Option<crate::infra::traffic::Traffic> {
+    let (rx, tx) = line.strip_prefix("travessia-stats ")?.split_once(' ')?;
+    Some(crate::infra::traffic::Traffic { rx_bytes: rx.parse().ok()?, tx_bytes: tx.parse().ok()? })
+}
+
 fn re(cell: &'static OnceLock<Regex>, pattern: &str) -> &'static Regex {
     cell.get_or_init(|| Regex::new(pattern).unwrap())
 }
@@ -106,6 +112,13 @@ mod tests {
         assert_eq!(p.feed("INFO:   Interface ppp0 is UP."), Some(Event::Interface("ppp0".into())));
         assert_eq!(p.feed("INFO:   Tunnel is up and running."), Some(Event::Up));
         assert_eq!(p.feed("INFO:   Closed connection to gateway."), Some(Event::Down));
+    }
+
+    #[test]
+    fn reads_helper_counters() {
+        assert_eq!(stats("travessia-stats 12 34").map(|t| (t.rx_bytes, t.tx_bytes)), Some((12, 34)));
+        assert!(stats("travessia-stats x").is_none());
+        assert!(stats("INFO:   x").is_none());
     }
 
     #[test]

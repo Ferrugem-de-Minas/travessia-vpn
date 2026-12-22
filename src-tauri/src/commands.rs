@@ -5,8 +5,11 @@ use crate::domain::settings::Settings;
 use crate::domain::status::Status;
 use crate::infra::environment::{self, Environment};
 use crate::infra::secrets::SecretKind;
-use crate::infra::traffic::{self, Traffic};
+use crate::infra::traffic::Traffic;
+use crate::vpn::diagnose::Step;
 use crate::vpn::helper::Secrets;
+use crate::vpn::launch::{self, DesktopApp, Target};
+use crate::vpn::space;
 use crate::AppState;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
@@ -29,12 +32,12 @@ pub fn save_profile(app: AppHandle, state: State<'_, AppState>, profile: Profile
 
 #[tauri::command]
 pub fn delete_profile(app: AppHandle, state: State<'_, AppState>, id: String) -> Res<()> {
-    let st = state.vpn.status();
-    if st.profile_id.as_deref() == Some(&id) && !st.state.is_free() {
+    if !state.vpn.status(&id).state.is_free() {
         return Err(crate::i18n::tr("Desconecte antes de apagar este perfil.", "Disconnect before deleting this profile.").into());
     }
     state.profiles.delete(&id)?;
     state.secrets.forget(&id);
+    state.vpn.forget(&id);
     let mut s = state.settings.get();
     if s.auto_connect_id.as_deref() == Some(&id) {
         s.auto_connect_id = None;
@@ -126,19 +129,47 @@ pub fn connect(app: AppHandle, state: State<'_, AppState>, id: String, credentia
 }
 
 #[tauri::command]
-pub async fn disconnect(app: AppHandle, state: State<'_, AppState>) -> Res<()> {
-    state.vpn.disconnect(&app).await;
-    Ok(())
+pub fn disconnect(app: AppHandle, state: State<'_, AppState>, id: String) {
+    state.vpn.disconnect(&app, &id);
 }
 
 #[tauri::command]
-pub fn get_status(state: State<'_, AppState>) -> Status {
-    state.vpn.status()
+pub fn get_statuses(state: State<'_, AppState>) -> Vec<Status> {
+    state.vpn.statuses()
 }
 
 #[tauri::command]
-pub fn get_traffic(state: State<'_, AppState>) -> Option<Traffic> {
-    traffic::read(state.vpn.status().iface.as_deref()?)
+pub fn get_traffic(state: State<'_, AppState>, id: String) -> Option<Traffic> {
+    state.vpn.traffic(&id)
+}
+
+fn profile(state: &AppState, id: &str) -> Res<Profile> {
+    state.profiles.get(id).ok_or(crate::i18n::tr("Perfil não encontrado.", "Profile not found.").into())
+}
+
+/// Abre um programa no espaço isolado de um perfil conectado.
+#[tauri::command]
+pub async fn open_in_vpn(app: AppHandle, state: State<'_, AppState>, id: String, target: Target) -> Res<()> {
+    let p = profile(&state, &id)?;
+    state.vpn.open(&app, &p, target).await
+}
+
+/// Programas instalados que dá para abrir no espaço isolado.
+#[tauri::command]
+pub async fn list_apps() -> Vec<DesktopApp> {
+    launch::list_apps()
+}
+
+/// Programas abertos agora no espaço isolado de um perfil.
+#[tauri::command]
+pub async fn space_programs(state: State<'_, AppState>, id: String) -> Res<Vec<String>> {
+    Ok(space::programs(&profile(&state, &id)?.space_id()))
+}
+
+#[tauri::command]
+pub async fn diagnose(state: State<'_, AppState>, id: String, target: String) -> Res<Vec<Step>> {
+    let p = profile(&state, &id)?;
+    state.vpn.diagnose(&p, &target).await
 }
 
 #[derive(Serialize)]

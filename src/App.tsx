@@ -18,7 +18,7 @@ let started = false;
 async function init() {
   const st = useApp.getState();
   try {
-    st.setStatus(await api.status());
+    (await api.statuses()).forEach(st.setStatus);
     await st.loadProfiles();
     await st.refreshSettings();
     const env = await api.environment();
@@ -37,10 +37,13 @@ export default function App() {
   useEffect(() => {
     const unlisten = [
       listen<Status>("vpn-status", (e) => {
-        useApp.getState().setStatus(e.payload);
-        if (e.payload.profile_id) useApp.getState().select(e.payload.profile_id);
+        const st = useApp.getState();
+        const started = (st.statuses[e.payload.profile_id ?? ""]?.state ?? "idle") === "idle" && e.payload.state !== "idle";
+        st.setStatus(e.payload);
+        // Mostra o perfil que começou a conectar, sem tirar a pessoa de outro a cada mudança.
+        if (e.payload.profile_id && started) st.select(e.payload.profile_id);
       }),
-      listen<LogLine>("vpn-log", (e) => useApp.getState().log(e.payload.line, e.payload.level)),
+      listen<LogLine>("vpn-log", (e) => useApp.getState().log(e.payload.line, e.payload.level, e.payload.profile_id)),
       listen<string>("select-profile", (e) => useApp.getState().select(e.payload)),
     ];
     if (!started) {

@@ -8,10 +8,24 @@ export interface LogEntry extends LogLine {
   at: number;
 }
 
+export const idleStatus = (id: string | null = null): Status => ({
+  state: "idle",
+  message: tr("Desconectado", "Disconnected"),
+  profile_id: id,
+  ip: null,
+  iface: null,
+  dns: [],
+  untrusted_digest: null,
+  since: null,
+  expires_at: null,
+  isolated: false,
+});
+
 interface AppStore {
   profiles: Profile[];
   selectedId: string | null;
-  status: Status;
+  /** Estado de cada perfil que já conectou ou tentou nesta sessão. */
+  statuses: Record<string, Status>;
   logs: LogEntry[];
   env: Environment | null;
   settings: AppSettings | null;
@@ -23,7 +37,7 @@ interface AppStore {
   loadProfiles: () => Promise<void>;
   select: (id: string) => void;
   setStatus: (s: Status) => void;
-  log: (line: string, level?: LogLine["level"]) => void;
+  log: (line: string, level?: LogLine["level"], profileId?: string) => void;
   clearLogs: () => void;
   edit: (p: Profile | "new" | null) => void;
   openSettings: (open: boolean) => void;
@@ -38,7 +52,7 @@ const MAX_LOGS = 2000;
 export const useApp = create<AppStore>((set, get) => ({
   profiles: [],
   selectedId: null,
-  status: { state: "idle", message: tr("Desconectado", "Disconnected"), profile_id: null, ip: null, iface: null, dns: [], untrusted_digest: null, since: null },
+  statuses: {},
   logs: [],
   env: null,
   settings: null,
@@ -48,14 +62,17 @@ export const useApp = create<AppStore>((set, get) => ({
 
   loadProfiles: async () => {
     const profiles = await api.listProfiles();
-    const { selectedId, status } = get();
+    const { selectedId, statuses } = get();
+    const active = profiles.find((p) => !["idle", "error"].includes(statuses[p.id]?.state ?? "idle"));
     const keep = profiles.find((p) => p.id === selectedId)?.id;
-    set({ profiles, selectedId: keep ?? status.profile_id ?? profiles[0]?.id ?? null });
+    set({ profiles, selectedId: keep ?? active?.id ?? profiles[0]?.id ?? null });
   },
   select: (id) => set({ selectedId: id }),
-  setStatus: (status) => set({ status }),
-  log: (line, level = "info") => {
-    const logs = [...get().logs, { id: ++logId, at: Date.now(), line, level }];
+  setStatus: (s) => {
+    if (s.profile_id) set({ statuses: { ...get().statuses, [s.profile_id]: s } });
+  },
+  log: (line, level = "info", profile_id) => {
+    const logs = [...get().logs, { id: ++logId, at: Date.now(), line, level, profile_id }];
     set({ logs: logs.length > MAX_LOGS ? logs.slice(-MAX_LOGS) : logs });
   },
   clearLogs: () => set({ logs: [] }),
@@ -76,3 +93,6 @@ export const useApp = create<AppStore>((set, get) => ({
 }));
 
 export const useSelected = () => useApp((s) => s.profiles.find((p) => p.id === s.selectedId) ?? null);
+
+const IDLE = idleStatus();
+export const useStatus = (id: string) => useApp((s) => s.statuses[id] ?? IDLE);

@@ -3,8 +3,10 @@ import { useEffect, useRef, useState } from "react";
 import { Icon } from "../components/Icon";
 import { useApp } from "../state/store";
 
-export function LogPanel() {
-  const logs = useApp((s) => s.logs);
+export function LogPanel({ profileId }: { profileId: string }) {
+  const all = useApp((s) => s.logs);
+  // Com várias VPNs ligadas, cada perfil mostra só as linhas dele e as gerais.
+  const logs = all.filter((l) => !l.profile_id || l.profile_id === profileId);
   const clear = useApp((s) => s.clearLogs);
   const notify = useApp((s) => s.notify);
   const [open, setOpen] = useState(false);

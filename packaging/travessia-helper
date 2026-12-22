@@ -6,9 +6,11 @@
 #   pkexec /usr/lib/travessia-vpn/travessia-helper connect \
 #       --host vpn.exemplo.com --port 443 [--realm R] [--username U] \
 #       [--trusted-cert <sha256>]... [--no-dns] [--no-routes] \
-#       [--half-internet-routes] [--persistent <segundos>]
+#       [--half-internet-routes] [--persistent <segundos>] \
+#       [--split-dns] [--dns-domain <domínio>]... \
+#       [--isolated <id> [--direct-internet]]
 #
-# Protocolo 2, pela entrada padrão:
+# Protocolo 3, pela entrada padrão:
 #   Uma linha "<nome> <valor em base64>" por segredo e depois uma linha "end".
 #   Nomes: cookie (SVPNCOOKIE do login SAML), password, otp, cert, key (PEM) e pempass.
 #   Segredos nunca vão na linha de comando, para não aparecer no ps. Senha, código e
@@ -17,13 +19,22 @@
 #   Depois do "end", a entrada fica aberta como canal de controle: uma linha "stop" ou o
 #   fim da entrada (o app fechou ou travou) derruba o túnel.
 #
+# Espaço isolado (--isolated): o túnel fica num network namespace próprio, trv-<uid>-<id>, e o
+# resto do computador não muda. Só os programas abertos dentro dele usam a VPN:
+#   - o ppp nasce no sistema (o TLS com o gateway usa a rede normal) e depois é movido para lá;
+#   - as redes da empresa vão pelo túnel e, se ele cair, ficam inalcançáveis: nada vaza;
+#   - --direct-internet dá saída normal para o resto pelo slirp4netns, sem mexer no firewall;
+#   - a linha "run a:<base64>... e:<base64>..." abre um programa lá dentro. Ele roda como o
+#     usuário que chamou o pkexec, nunca como root (a: argumentos, e: variáveis NOME=valor);
+#   - a cada 2 segundos sai uma linha "travessia-stats <recebidos> <enviados>".
+#
 # Todos os valores são validados aqui, porque este script roda com root.
 
 set -u
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin
 umask 077
 
-PROTOCOL=2
+PROTOCOL=3
 
 die() { echo "travessia-helper: $*" >&2; exit 2; }
 
@@ -37,7 +48,8 @@ fi
 shift
 
 host=""; port="443"; realm=""; username=""; set_dns=1; set_routes=1; half_routes=0; persistent=0
-certs=()
+split_dns=0; isolated=""; direct_internet=0
+certs=(); dns_domains=()
 
 while [ $# -gt 0 ]; do
     case "$1" in
@@ -50,6 +62,10 @@ while [ $# -gt 0 ]; do
         --no-dns)               set_dns=0; shift ;;
         --no-routes)            set_routes=0; shift ;;
         --half-internet-routes) half_routes=1; shift ;;
+        --split-dns)            split_dns=1; shift ;;
+        --dns-domain)           dns_domains+=("${2:-}"); shift 2 ;;
+        --isolated)             isolated="${2:-}"; [ -n "$isolated" ] || die "espaço isolado inválido."; shift 2 ;;
+        --direct-internet)      direct_internet=1; shift ;;
         *) die "opção não permitida: $1" ;;
     esac
 done
@@ -67,11 +83,209 @@ for c in "${certs[@]+"${certs[@]}"}"; do
     [ "${#c}" -eq 64 ] && [[ "$c" =~ ^[0-9a-f]+$ ]] || die "impressão digital de certificado inválida."
 done
 
+[ "${#dns_domains[@]}" -le 32 ] || die "domínios demais."
+for d in "${dns_domains[@]+"${dns_domains[@]}"}"; do
+    [ "${#d}" -le 253 ] && [[ "$d" =~ ^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$ ]] || die "domínio inválido."
+done
+ns=""; run_uid=""; run_gid=""
+if [ -n "$isolated" ]; then
+    [ "${#isolated}" -le 12 ] && [[ "$isolated" =~ ^[a-z0-9]+$ ]] || die "espaço isolado inválido."
+    # Quem chamou o pkexec: os programas do espaço isolado rodam como este usuário.
+    run_uid="${PKEXEC_UID:-}"
+    [ "${#run_uid}" -le 10 ] && [[ "$run_uid" =~ ^[1-9][0-9]*$ ]] || die "o espaço isolado precisa ser aberto por um usuário comum."
+    run_gid="$(getent passwd "$run_uid" | cut -d: -f4)"
+    [[ "$run_gid" =~ ^[0-9]+$ ]] || die "usuário inválido."
+    ns="trv-$run_uid-$isolated"
+fi
+
 OFV="$(command -v openfortivpn)" || die "openfortivpn não está instalado (sudo apt install openfortivpn)."
 
 # Pasta só do root (umask 077) para a configuração e os arquivos do certificado.
 workdir="$(mktemp -d /run/travessia.XXXXXXXX)" || die "não consegui criar a pasta temporária."
-cleanup() { rm -rf -- "$workdir"; }
+cleanup() {
+    [ -z "$ns" ] || close_space
+    rm -rf -- "$workdir"
+}
+
+# ---- Espaço isolado -------------------------------------------------------------------------
+
+in_ns() { ip -n "$ns" "$@"; }
+
+# Cria o espaço (ou reaproveita, se ainda houver programas abertos de uma conexão anterior).
+open_space() {
+    if [ ! -e "/run/netns/$ns" ]; then
+        ip netns add "$ns" || return 1
+    fi
+    in_ns link set lo up || return 1
+    mkdir -p "/etc/netns/$ns" && chmod 755 /etc/netns "/etc/netns/$ns" || return 1
+    # Só arquivos e DNS: o nss-resolve e o mDNS perguntariam ao sistema de fora.
+    { grep -v '^hosts:' /etc/nsswitch.conf 2>/dev/null; echo "hosts: files myhostname dns"; } > "/etc/netns/$ns/nsswitch.conf"
+    : > "/etc/netns/$ns/resolv.conf"
+    chmod 644 "/etc/netns/$ns/nsswitch.conf" "/etc/netns/$ns/resolv.conf"
+}
+
+stop_pidfile() {
+    local pid
+    pid="$(cat "$workdir/$1" 2>/dev/null)" || return 0
+    [ -z "$pid" ] || kill "$pid" 2>/dev/null
+    rm -f -- "$workdir/$1"
+}
+
+# Com programas ainda abertos, o espaço fica, sem rede nenhuma: eles não passam a usar a
+# internet normal sem ninguém perceber, e voltam a funcionar na próxima conexão.
+close_space() {
+    stop_pidfile stats.pid
+    stop_pidfile slirp.pid
+    [ -e "/run/netns/$ns" ] || return 0
+    in_ns link del tap0 2>/dev/null
+    local _
+    for _ in 1 2 3 4 5; do
+        [ -n "$(ip netns pids "$ns" 2>/dev/null)" ] || break
+        sleep 0.1
+    done
+    if [ -z "$(ip netns pids "$ns" 2>/dev/null)" ]; then
+        ip netns del "$ns" 2>/dev/null
+        rm -rf -- "/etc/netns/${ns:?}"
+    else
+        echo "travessia-helper: ainda há programas abertos no espaço isolado; eles ficam sem rede."
+    fi
+}
+
+# Rotas que o gateway mandou: o openfortivpn as deixa no ambiente do pppd (VPN_ROUTE_DEST_n/MASK_n).
+gateway_routes() {
+    local pid="" var i=0 dest mask
+    local -A env=()
+    pid="$(pgrep -P "$(cat "$workdir/ofv.pid" 2>/dev/null)" -x pppd 2>/dev/null | head -n1)"
+    [ -n "$pid" ] || return 0
+    while IFS= read -r -d '' var; do
+        case "$var" in VPN_ROUTE_DEST_*=*|VPN_ROUTE_MASK_*=*) env["${var%%=*}"]="${var#*=}" ;; esac
+    done < "/proc/$pid/environ"
+    while [ -n "${env[VPN_ROUTE_DEST_$i]:-}" ] && [ "$i" -lt 4096 ]; do
+        dest="${env[VPN_ROUTE_DEST_$i]}"; mask="${env[VPN_ROUTE_MASK_$i]:-255.255.255.255}"
+        [[ "$dest" =~ ^[0-9.]+$ && "$mask" =~ ^[0-9.]+$ ]] && echo "$dest/$mask"
+        i=$((i + 1))
+    done
+}
+
+# Rota pelo túnel e, por baixo dela, uma "inalcançável" que assume se o túnel cair.
+space_route() {
+    in_ns route replace unreachable "$1" metric 4000 2>/dev/null
+    in_ns route replace "$1" dev "$2" metric 10
+}
+
+# Move o ppp já conectado para o espaço e refaz lá o endereço, as rotas e o DNS.
+# Uso: enter_space <interface> <dns...> -- <domínios...>
+enter_space() {
+    local iface="$1"; shift
+    local servers=() line="" addr peer mtu route n=0 _
+    while [ $# -gt 0 ] && [ "$1" != "--" ]; do servers+=("$1"); shift; done
+    shift
+    for _ in $(seq 1 30); do
+        line="$(ip -o -4 addr show dev "$iface" 2>/dev/null | head -n1)"
+        [ -z "$line" ] || break
+        sleep 0.1
+    done
+    [[ "$line" =~ inet\ ([0-9.]+)(\ peer\ ([0-9.]+))? ]] || return 1
+    addr="${BASH_REMATCH[1]}"; peer="${BASH_REMATCH[3]:-}"
+    mtu="$(cat "/sys/class/net/$iface/mtu")"
+    ip link set "$iface" netns "$ns" || return 1
+    if [ -n "$peer" ]; then in_ns addr add "$addr" peer "$peer/32" dev "$iface" || return 1
+    else in_ns addr add "$addr/32" dev "$iface" || return 1; fi
+    in_ns link set "$iface" mtu "$mtu" up || return 1
+
+    if [ "$set_routes" -eq 1 ]; then
+        if [ "$half_routes" -eq 0 ]; then
+            while IFS= read -r route; do
+                # 0.0.0.0/0.0.0.0 quer dizer "tudo pela VPN".
+                [ "${route#*/}" != "0.0.0.0" ] || { n=0; break; }
+                space_route "$route" "$iface" && n=$((n + 1))
+            done < <(gateway_routes)
+        fi
+        for route in "${servers[@]+"${servers[@]}"}"; do space_route "$route" "$iface"; done
+    fi
+
+    if [ "$set_routes" -eq 1 ] && [ "$n" -eq 0 ]; then
+        # Sem rotas do gateway, a política é tudo pela VPN: nada sai por fora.
+        stop_pidfile slirp.pid
+        in_ns route replace unreachable default metric 4000
+        in_ns route replace default dev "$iface" metric 10 || return 1
+        echo "travessia-helper: espaço isolado pronto: tudo o que roda nele passa pela VPN."
+    elif [ "$direct_internet" -eq 1 ]; then
+        start_slirp || echo "travessia-helper: não consegui dar internet ao espaço isolado (instale o slirp4netns)." >&2
+        echo "travessia-helper: espaço isolado pronto: $n rede(s) pela VPN e o resto pela internet normal."
+    else
+        echo "travessia-helper: espaço isolado pronto: só as $n rede(s) da VPN, sem internet."
+    fi
+
+    # Escreve por cima, sem trocar o arquivo: programas já abertos têm este mesmo montado.
+    {
+        [ "$#" -eq 0 ] || echo "search $*"
+        if [ "$set_dns" -eq 1 ] && [ "${#servers[@]}" -gt 0 ]; then
+            printf 'nameserver %s\n' "${servers[@]}"
+        elif [ -e "$workdir/slirp.pid" ]; then
+            echo "nameserver 198.18.77.3"
+        fi
+    } > "/etc/netns/$ns/resolv.conf"
+    start_stats "$iface"
+}
+
+start_slirp() {
+    [ -e "$workdir/slirp.pid" ] && kill -0 "$(cat "$workdir/slirp.pid")" 2>/dev/null && return 0
+    command -v slirp4netns >/dev/null 2>&1 || return 1
+    local _
+    in_ns link del tap0 2>/dev/null
+    rm -f -- "$workdir/slirp.ready"
+    # 198.18.0.0/15 é reservada para testes: não bate com a rede da empresa. Sem acesso ao localhost.
+    # O sandbox dele desmonta tudo o que vê. Como root e com os mounts compartilhados (o normal no
+    # systemd), isso desmontaria o computador inteiro: por isso o mount namespace próprio.
+    unshare --mount --propagation slave \
+        slirp4netns --configure --mtu=1500 --cidr=198.18.77.0/24 --disable-host-loopback --enable-sandbox --enable-seccomp \
+        --ready-fd=5 --netns-type=path "/run/netns/$ns" tap0 5> "$workdir/slirp.ready" > "$workdir/slirp.log" 2>&1 3<&- &
+    echo $! > "$workdir/slirp.pid"
+    for _ in $(seq 1 30); do
+        [ -s "$workdir/slirp.ready" ] && return 0
+        kill -0 "$(cat "$workdir/slirp.pid")" 2>/dev/null || break
+        sleep 0.1
+    done
+    stop_pidfile slirp.pid
+    return 1
+}
+
+# O app não enxerga o /sys de dentro do espaço; quem conta os bytes é o helper.
+start_stats() {
+    stop_pidfile stats.pid
+    ip netns exec "$ns" bash -c '
+        d="/sys/class/net/$1/statistics"
+        # Espera sem um "sleep" filho, que sobreviveria a este processo e prenderia o espaço.
+        exec 4<> <(:)
+        while read -r rx < "$d/rx_bytes" && read -r tx < "$d/tx_bytes"; do
+            echo "travessia-stats $rx $tx"; read -r -t 2 -u 4
+        done' stats "$1" 2>/dev/null 3<&- &
+    echo $! > "$workdir/stats.pid"
+}
+
+# Abre um programa no espaço isolado, como o usuário. Os valores chegam em base64.
+run_in_space() {
+    local word value cmd=() vars=()
+    [ -n "$ns" ] || { echo "travessia-helper: esta conexão não tem espaço isolado." >&2; return; }
+    [ "$#" -le 256 ] || return
+    for word in "$@"; do
+        [[ "${word:2}" =~ ^[A-Za-z0-9+/=]*$ ]] || return
+        value="$(printf '%s' "${word:2}" | base64 -d 2>/dev/null)" || return
+        case "$word" in
+            a:*) cmd+=("$value") ;;
+            e:*) [[ "$value" =~ ^[A-Za-z_][A-Za-z0-9_]*= ]] || return; vars+=("$value") ;;
+            *) return ;;
+        esac
+    done
+    # O env recebe o programa como argumento: um nome com "=" viraria variável.
+    [ "${#cmd[@]}" -gt 0 ] && [[ "${cmd[0]}" != -* && "${cmd[0]}" != *=* ]] || return
+    setsid -f ip netns exec "$ns" \
+        setpriv --reuid="$run_uid" --regid="$run_gid" --init-groups --inh-caps=-all \
+        env -i "${vars[@]+"${vars[@]}"}" "${cmd[@]}" < /dev/null > /dev/null 2>&1 3<&-
+}
+
+# ---------------------------------------------------------------------------------------------
 trap cleanup EXIT
 conf="$workdir/config"
 : > "$conf"
@@ -125,7 +339,9 @@ fi
 # do resolvedor local. Nesse caso desligamos isso nele e entregamos os servidores DNS da VPN
 # ao systemd-resolved (resolvectl) para a interface ppp, que some sozinha ao desconectar.
 dns_mode="off"
-if [ "$set_dns" -eq 1 ]; then
+if [ -n "$ns" ]; then
+    open_space || die "não consegui criar o espaço isolado."
+elif [ "$set_dns" -eq 1 ]; then
     if command -v resolvectl >/dev/null 2>&1 && [ -e /run/systemd/resolve/stub-resolv.conf ] \
        && systemctl is-active --quiet systemd-resolved 2>/dev/null; then
         dns_mode="resolved"
@@ -135,7 +351,9 @@ if [ "$set_dns" -eq 1 ]; then
 fi
 
 # O -c com o nosso arquivo também impede que um /etc/openfortivpn/config do sistema se misture.
-args=("$host:$port" -c "$conf" "--set-routes=$set_routes")
+host_routes="$set_routes"
+[ -z "$ns" ] || host_routes=0
+args=("$host:$port" -c "$conf" "--set-routes=$host_routes")
 case "$dns_mode" in
     openfortivpn) args+=(--set-dns=1) ;;
     *)            args+=(--set-dns=0 --pppd-no-peerdns) ;;
@@ -144,7 +362,7 @@ esac
 [ -n "$username" ] && args+=("--username=$username")
 [ -n "$cookie" ] && args+=(--cookie-on-stdin)
 [ "$have_cert" -eq 1 ] && args+=("--user-cert=$workdir/cert.pem" "--user-key=$workdir/key.pem")
-[ "$half_routes" -eq 1 ] && args+=("--half-internet-routes=1")
+[ "$half_routes" -eq 1 ] && [ -z "$ns" ] && args+=("--half-internet-routes=1")
 [ "$persistent" -gt 0 ] && args+=("--persistent=$persistent")
 for c in "${certs[@]+"${certs[@]}"}"; do args+=("--trusted-cert=$c"); done
 
@@ -159,30 +377,50 @@ esac
 filter_output() {
     local re_addr='Got addresses: \[([0-9.]+)\], ns \[([0-9.]+), ([0-9.]+)(\], ns_suffix \[([^]]*))?\]'
     local re_if='Interface (ppp[0-9]+) is UP'
-    local ns=() doms=() iface="" applied=0 first=1 line d
+    local re_own='^Using interface (ppp[0-9]+)' own=""
+    local servers=() doms=() zones=() iface="" applied=0 first=1 line d default
     while IFS= read -r line; do
+        # O openfortivpn acha a interface pelo IP e se confunde quando duas VPNs entregam o mesmo.
+        # O pppd desta conexão diz qual é a dela.
+        [[ "$line" =~ $re_own ]] && own="${BASH_REMATCH[1]}"
+        [ -n "$own" ] && [[ "$line" =~ $re_if ]] && line="${line/${BASH_REMATCH[1]}/$own}"
+        # No espaço isolado, "pronto" só vale depois de o túnel estar lá dentro.
+        if [ -n "$ns" ] && [[ "$line" == *"Tunnel is up and running"* ]]; then
+            if ! enter_space "$iface" "${servers[@]+"${servers[@]}"}" -- "${doms[@]+"${doms[@]}"}"; then
+                echo "travessia-helper: não consegui levar o túnel para o espaço isolado." >&2
+                kill -TERM "$(cat "$workdir/ofv.pid")" 2>/dev/null
+                continue
+            fi
+        fi
         printf '%s\n' "$line"
         # A configuração já foi lida quando o openfortivpn fala a primeira vez: não precisa mais dela.
         if [ "$first" -eq 1 ]; then first=0; rm -f -- "$conf"; fi
-        [ "$dns_mode" = "resolved" ] || continue
+        [ "$dns_mode" = "resolved" ] || [ -n "$ns" ] || continue
         if [[ "$line" =~ $re_addr ]]; then
-            ns=(); applied=0; iface=""
+            servers=(); applied=0; iface=""
             for d in "${BASH_REMATCH[2]}" "${BASH_REMATCH[3]}"; do
-                [ "$d" != "0.0.0.0" ] && ns+=("$d")
+                [ "$d" != "0.0.0.0" ] && servers+=("$d")
             done
-            doms=()
+            doms=("${dns_domains[@]+"${dns_domains[@]}"}")
             for d in $(printf '%s' "${BASH_REMATCH[5]:-}" | tr ';, ' '   '); do
                 [ "${#d}" -le 253 ] && [[ "$d" =~ ^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$ ]] && doms+=("$d")
             done
         elif [[ "$line" =~ $re_if ]]; then
             iface="${BASH_REMATCH[1]}"
         fi
-        if [ "$applied" -eq 0 ] && [ -n "$iface" ] && [ "${#ns[@]}" -gt 0 ]; then
+        if [ "$dns_mode" = "resolved" ] && [ "$applied" -eq 0 ] && [ -n "$iface" ] && [ "${#servers[@]}" -gt 0 ]; then
             applied=1
-            if resolvectl dns "$iface" "${ns[@]}" \
-               && resolvectl domain "$iface" "${doms[@]+"${doms[@]}"}" "~." \
-               && resolvectl default-route "$iface" yes; then
-                echo "travessia-helper: DNS da VPN ativo em $iface (${ns[*]}${doms[*]:+, domínios ${doms[*]}})."
+            # DNS dividido: só os domínios da empresa perguntam à VPN. Sem nenhum domínio, vale para tudo.
+            zones=("~."); default=yes
+            if [ "$split_dns" -eq 1 ] && [ "${#doms[@]}" -gt 0 ]; then
+                zones=(); default=no
+            elif [ "$split_dns" -eq 1 ]; then
+                echo "WARN:   DNS dividido sem nenhum domínio: usando o DNS da VPN para tudo."
+            fi
+            if resolvectl dns "$iface" "${servers[@]}" \
+               && resolvectl domain "$iface" "${doms[@]+"${doms[@]}"}" "${zones[@]+"${zones[@]}"}" \
+               && resolvectl default-route "$iface" "$default"; then
+                echo "travessia-helper: DNS da VPN ativo em $iface (${servers[*]}${doms[*]:+, domínios ${doms[*]}})."
             else
                 echo "travessia-helper: não consegui configurar o DNS da VPN pelo systemd-resolved." >&2
             fi
@@ -201,6 +439,7 @@ else
 fi
 ofv_pid=$!
 unset cookie
+echo "$ofv_pid" > "$workdir/ofv.pid.new" && mv "$workdir/ofv.pid.new" "$workdir/ofv.pid"
 
 stop_tunnel() {
     if kill -0 "$ofv_pid" 2>/dev/null; then
@@ -213,10 +452,15 @@ stop_tunnel() {
     fi
 }
 
-# Vigia: "stop" ou fim da entrada derrubam o túnel.
+# Vigia: "run" abre um programa no espaço isolado; "stop" ou fim da entrada derrubam o túnel.
 (
+    trap - EXIT
     while IFS= read -r line <&3; do
         [ "$line" = "stop" ] && break
+        if [[ "$line" == "run "* ]]; then
+            read -r -a words <<< "${line#run }"
+            run_in_space "${words[@]}"
+        fi
     done
     echo "travessia-helper: pedido para desconectar." >&2
     kill -TERM "$ofv_pid" 2>/dev/null

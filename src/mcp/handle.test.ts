@@ -3,7 +3,7 @@ import source from "./handle.ts?raw";
 import tools from "./tools.json";
 
 // Um backend de mentira, com o que os comandos do Rust fariam.
-const db = vi.hoisted(() => ({ profiles: [] as any[], settings: {} as any, status: {} as any, calls: [] as any[], secrets: false }));
+const db = vi.hoisted(() => ({ profiles: [] as any[], settings: {} as any, statuses: [] as any[], calls: [] as any[], secrets: false }));
 vi.mock("@tauri-apps/api/core", () => ({
   invoke: async (cmd: string, a: any) => {
     db.calls.push([cmd, a]);
@@ -17,16 +17,22 @@ vi.mock("@tauri-apps/api/core", () => ({
       case "delete_profile": return void (db.profiles = db.profiles.filter((x) => x.id !== a.id));
       case "get_settings": return { ...db.settings };
       case "save_settings": return void (db.settings = { ...a.settings, launch_at_login: a.launchAtLogin });
-      case "get_status": return db.status;
+      case "get_statuses": return db.statuses;
+      case "disconnect": return void (db.statuses = db.statuses.filter((s) => s.profile_id !== a.id));
+      case "list_apps": return [{ id: "dbeaver.desktop", name: "DBeaver" }];
+      case "space_programs": return ["chrome"];
+      case "open_in_vpn": return;
+      case "diagnose": return [{ level: "fail", text: "x", fix: { kind: "add_domain", domain: "corp.example.com" } }];
       case "get_traffic": return null;
       case "saved_secrets": return { password: db.secrets, passphrase: false };
-      case "connect": return void (db.status = { ...db.status, state: "connected", profile_id: a.id, ip: "10.0.0.2" });
+      case "connect": return void db.statuses.push({ ...idle, state: "connected", profile_id: a.id, ip: "10.0.0.2", isolated: !!db.profiles.find((p) => p.id === a.id)?.isolated });
       case "app_version": return "1.0.0";
     }
   },
 }));
 vi.mock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
 
+const idle = { message: "", iface: null, dns: [], untrusted_digest: null, since: null, expires_at: null };
 const { api } = await import("../api/commands");
 const { handlers } = await import("./handle");
 const { DECLINED, hide, history, run, testCall } = await import("./bridge");
@@ -34,7 +40,7 @@ const { DECLINED, hide, history, run, testCall } = await import("./bridge");
 beforeEach(() => {
   db.profiles = [];
   db.settings = { close_to_tray: true, start_minimized: false, notifications: true, auto_connect_id: null, launch_at_login: false };
-  db.status = { state: "idle", message: "", profile_id: null, ip: null, iface: null, dns: [], untrusted_digest: null, since: null };
+  db.statuses = [];
   db.calls = [];
   db.secrets = false;
   history.set([]);
@@ -75,6 +81,37 @@ it("apagar e conectar dependem da pessoa, e a senha vem da janela", async () => 
   expect(db.calls.find(([c]) => c === "connect")[1].credentials.password).toBe("s3cret");
   expect(reply).toContain("10.0.0.2");
   expect(reply + JSON.stringify(history.get())).not.toContain("s3cret");
+});
+
+it("várias VPNs isoladas juntas, mas só uma no computador inteiro", async () => {
+  for (const [name, isolated] of [["A", true], ["B", true], ["C", false], ["D", false]]) await run(handlers, "create_profile", { name, gateway: "a.example.com", isolated }, testCall());
+  for (const profile of ["A", "B", "C"]) await run(handlers, "connect", { profile }, testCall());
+  await expect(run(handlers, "connect", { profile: "D" }, testCall())).rejects.toThrow('"C" already covers the whole computer');
+  await expect(run(handlers, "disconnect", {}, testCall())).rejects.toThrow("say which profile");
+  await run(handlers, "disconnect", { profile: "A" }, testCall());
+  expect(db.statuses.map((s) => s.profile_id)).toEqual(["p2", "p3"]);
+});
+
+it("abrir na VPN pede confirmação e só vale no espaço isolado", async () => {
+  await run(handlers, "create_profile", { name: "A", gateway: "a.example.com", isolated: true }, testCall());
+  await expect(run(handlers, "open_in_vpn", { profile: "A", app: "terminal" }, testCall())).rejects.toThrow("not connected");
+  await run(handlers, "connect", {}, testCall());
+  await expect(run(handlers, "open_in_vpn", { profile: "A", app: "dbeaver" }, testCall(() => null))).rejects.toThrow(DECLINED);
+  expect(db.calls.some(([c]) => c === "open_in_vpn")).toBe(false);
+  await run(handlers, "open_in_vpn", { profile: "A", app: "dbeaver" }, testCall());
+  expect(db.calls.find(([c]) => c === "open_in_vpn")[1].target).toEqual({ kind: "app", id: "dbeaver.desktop" });
+});
+
+it("o diagnóstico só muda o perfil quando pedem, e dá para desfazer", async () => {
+  await run(handlers, "create_profile", { name: "A", gateway: "a.example.com" }, testCall());
+  history.set([]);
+  await run(handlers, "connect", {}, testCall());
+  await run(handlers, "diagnose", { address: "jira" }, testCall());
+  expect(db.profiles[0].dns_domains).toEqual([]);
+  await run(handlers, "diagnose", { address: "jira", apply_fix: true }, testCall());
+  expect(db.profiles[0].dns_domains).toEqual(["corp.example.com"]);
+  await run(handlers, "undo", {}, testCall());
+  expect(db.profiles[0].dns_domains).toEqual([]);
 });
 
 it("confiar num certificado pede confirmação também ao editar o perfil", async () => {

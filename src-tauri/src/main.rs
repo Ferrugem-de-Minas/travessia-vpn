@@ -3,8 +3,11 @@
 
 fn main() {
     // `travessia-vpn mcp`: o servidor MCP do terminal, no lugar da janela.
-    if std::env::args().nth(1).as_deref() == Some("mcp") {
-        return travessia_lib::mcp::stdio();
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    match args.first().map(String::as_str) {
+        Some("mcp") => return travessia_lib::mcp::stdio(),
+        Some("diagnose") => return travessia_lib::diagnose(&args[1..]),
+        _ => {}
     }
     travessia_lib::run()
 }

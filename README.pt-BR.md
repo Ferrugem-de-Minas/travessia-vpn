@@ -20,6 +20,15 @@ O Travessia não é afiliado nem endossado pela Fortinet. "Fortinet", "FortiGate
 
 ## O que ele faz
 
+- **Espaço isolado, só nos programas que você escolher:** a VPN vale para um navegador, um terminal ou qualquer programa
+  aberto nela, e o resto do computador não muda.
+  - **Várias VPNs ao mesmo tempo**, mesmo quando duas empresas usam a mesma faixa de IP (`10.0.0.0/8`, por exemplo).
+  - **Sem vazamento:** se a VPN cair, esses programas não tentam chegar aos endereços da empresa pela sua conexão normal.
+  - A internet continua funcionando nele pela sua conexão, a não ser que a empresa mande tudo pela VPN.
+- **"Algo não abre?":** digite um endereço e o Travessia verifica DNS, rotas e a porta do servidor, diz em palavras simples
+  onde está o problema e conserta o perfil quando dá.
+- **DNS dividido:** só os domínios da empresa perguntam ao DNS da VPN.
+- **Aviso do fim da sessão:** avisa 10 minutos antes de o gateway encerrar a sessão, se você disser quanto ela dura.
 - **Três formas de entrar**
   - **Login da empresa (SSO/SAML)** no navegador do sistema ou numa janela do app, sem prazo para
     terminar o MFA.
@@ -65,7 +74,7 @@ Ele instala junto o `openfortivpn`, o `pkexec` e coloca:
 Para remover: `sudo apt remove travessia`.
 
 **AppImage:** não instala o helper. Rode uma vez, a partir da pasta do projeto,
-`sudo ./scripts/instalar-helper.sh` e `sudo apt install openfortivpn pkexec`.
+`sudo ./scripts/instalar-helper.sh` e `sudo apt install openfortivpn slirp4netns pkexec`.
 
 Testado para Ubuntu 24.04. No 22.04 o openfortivpn do repositório é antigo (1.17), mas também tem
 `--cookie-on-stdin`, então deve funcionar.
@@ -92,6 +101,17 @@ O número da versão é o `<maior>.<menor>` do `tauri.conf.json` mais o número 
    usa 2 fatores.
 3. Clique em **Conectar**, faça o login (ou digite a senha e o código) e confirme sua senha do Ubuntu
    quando o sistema pedir.
+
+### Usando o espaço isolado
+
+1. No perfil, em **Onde a VPN vale**, escolha **Só nos programas que eu escolher**.
+2. Conecte. Em **Abrir nesta VPN**, abra o navegador, um terminal ou outro programa.
+3. O navegador abre com uma pasta de dados só daquela VPN, então logins e histórico não se misturam com os seus.
+
+- Um programa que já está aberto fora da VPN pode só reaproveitar aquela janela. O Travessia confere e avisa; feche-o e tente de novo.
+- Ao desconectar, os programas ainda abertos ali ficam sem rede, e ela volta quando você conecta de novo.
+- Só uma VPN pode valer para o computador inteiro. As isoladas funcionam junto com ela e entre si.
+- A internet normal ali precisa do `slirp4netns` (o `apt` traz junto com o `.deb`; depois de uma atualização automática, o app avisa se faltar).
 
 ### Se algo não der certo
 
@@ -167,10 +187,19 @@ usuário. Só o `travessia-helper`, um script bash curto e fácil de ler, roda c
   assim que o openfortivpn o lê, e a pasta some quando o túnel fecha;
 - o app lê os arquivos do certificado como seu usuário e manda o conteúdo: o helper nunca abre um caminho
   escolhido na interface;
+- no espaço isolado, ele abre os programas que você pede como seu usuário, nunca como root, num network namespace que
+  só ele pode criar. O `slirp4netns` dá internet normal a esse espaço sem mexer no seu firewall;
 - a regra do polkit usa `auth_admin_keep`: pede a senha de administrador e lembra por alguns minutos.
 
 O teste `sudo ./scripts/testar-helper.sh` confere tudo isso com um openfortivpn falso (só rode numa máquina
 descartável ou num contêiner; o CI roda a cada push).
+
+Os espaços isolados são testados com túneis de verdade para duas empresas falsas com a mesma faixa de IP, num contêiner:
+
+```bash
+docker build -t travessia-lab scripts/laboratorio
+docker run --rm --privileged -v "$PWD:/src:ro" travessia-lab /src/scripts/laboratorio/testar.sh
+```
 
 Se quiser conectar sem digitar a senha, dá para criar uma regra do polkit liberando essa ação para seu
 usuário. Isso é mais cômodo, mas qualquer programa rodando como você passaria a poder abrir a VPN sem
@@ -191,7 +220,7 @@ Pré-requisitos no Ubuntu 24.04:
 ```bash
 sudo apt install -y build-essential curl wget file pkg-config libssl-dev \
   libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf \
-  openfortivpn pkexec
+  openfortivpn slirp4netns pkexec
 # Rust: https://rustup.rs   Node.js 22: https://nodejs.org
 ```
 
