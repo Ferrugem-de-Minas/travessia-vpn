@@ -144,6 +144,8 @@ command. Then just ask: "connect to the office VPN and tell me when it is up".
   profiles, and preferences.
 - **Waits for your confirmation in the Travessia window:** connecting, disconnecting, trusting a certificate, exporting
   and deleting profiles.
+- **Allow one of your programs:** another program can ask to connect one VPN without confirming each time. You confirm once,
+  for that profile as it is, and take it back any time in the **Claude** button. A missing password, code or browser login still waits for you.
 - **You type passwords and verification codes in the app window**, never in the conversation.
 - Connecting or disconnecting can interrupt the internet connection, and the conversation with Claude along with it.
 - The **Claude** button shows what was done, with **Undo** for the whole request. What you changed afterwards stays

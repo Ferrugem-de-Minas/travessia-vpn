@@ -323,6 +323,10 @@
           "minimum": 0,
           "maximum": 600,
           "description": "How long to wait for the connection (180 by default)."
+        },
+        "grant": {
+          "type": "string",
+          "description": "Only for programs: the code from authorize_program, which skips the confirmation. Never ask the user for it."
         }
       },
       "additionalProperties": false
@@ -331,6 +335,52 @@
       "readOnlyHint": false,
       "destructiveHint": true,
       "openWorldHint": true
+    }
+  },
+  {
+    "name": "authorize_program",
+    "description": "For another program of the user, not for a conversation: asks to connect one profile without confirming each time. The user confirms in the Travessia window. Changing the profile afterwards cancels it. Returns \"grant <code>\", which the program keeps secret and passes to connect.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "program": {
+          "type": "string",
+          "description": "Name of the program. Asking again with the same name replaces the previous grant."
+        },
+        "profile": {
+          "type": "string",
+          "description": "Id or name of the profile."
+        }
+      },
+      "required": [
+        "program",
+        "profile"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "revoke_programs",
+    "description": "Takes back the permission to skip the confirmation, from one program or from all.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "program": {
+          "type": "string",
+          "description": "Name of the program. Without it, all of them."
+        }
+      },
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "openWorldHint": false
     }
   },
   {

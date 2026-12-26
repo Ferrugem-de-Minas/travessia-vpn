@@ -35,6 +35,7 @@ vi.mock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
 const idle = { message: "", iface: null, dns: [], untrusted_digest: null, since: null, expires_at: null };
 const { api } = await import("../api/commands");
 const { handlers } = await import("./handle");
+const { grants } = await import("./grants");
 const { DECLINED, hide, history, run, testCall } = await import("./bridge");
 
 beforeEach(() => {
@@ -44,6 +45,7 @@ beforeEach(() => {
   db.calls = [];
   db.secrets = false;
   history.set([]);
+  grants.set([]);
 });
 
 it("toda ferramenta descrita existe, e toda ação da api tem ferramenta", () => {
@@ -130,4 +132,40 @@ it("esconde segredos pelo nome e pelo formato", () => {
   const out = JSON.stringify(hide({ password: "a", nested: [{ apiToken: "b" }], note: "Bearer abcdefgh123", url: "postgres://ana:pw1@db/x", key: "-----BEGIN OPENSSH PRIVATE KEY-----\nzzz", ok: "fine" }));
   for (const s of ['"a"', '"b"', "abcdefgh123", "pw1", "zzz"]) expect(out).not.toContain(s);
   expect(out).toContain("fine");
+});
+
+it("programa autorizado conecta sem confirmar, só no perfil como a pessoa viu", async () => {
+  const no = () => testCall(() => null);
+  const drop = () => void (db.statuses = []);
+  await run(handlers, "create_profile", { name: "Work", gateway: "a.example.com", auth: "saml" }, testCall());
+  await run(handlers, "create_profile", { name: "Other", gateway: "b.example.com", auth: "saml" }, testCall());
+  await expect(run(handlers, "authorize_program", { program: "Piloto", profile: "Work" }, no())).rejects.toThrow(DECLINED);
+  const ask = testCall();
+  const grant = (await run(handlers, "authorize_program", { program: "Piloto", profile: "Work" }, ask)).replace("grant ", "");
+  expect(ask.asked[0]).toContain("a.example.com");
+  expect(JSON.stringify([history.get(), grants.get()])).not.toContain(grant);
+  expect(await run(handlers, "connect", { profile: "Work", grant }, no())).toContain("10.0.0.2");
+  drop();
+  await expect(run(handlers, "connect", { profile: "Other", grant }, no())).rejects.toThrow(DECLINED);
+  await expect(run(handlers, "connect", { profile: "Work", grant: "x" }, no())).rejects.toThrow(DECLINED);
+  expect(await run(handlers, "connect", { profile: "Work", grant: "x" }, testCall())).toContain("grant was not accepted");
+  drop();
+  // Trocar o endereço pelo terminal não leva a autorização junto.
+  await run(handlers, "edit_profile", { profile: "Work", gateway: "evil.example.com" }, testCall());
+  await expect(run(handlers, "connect", { profile: "Work", grant }, no())).rejects.toThrow(DECLINED);
+  await run(handlers, "edit_profile", { profile: "Work", gateway: "a.example.com" }, testCall());
+  for (let i = 1; i < 12; i++, drop()) await run(handlers, "connect", { profile: "Work", grant }, no());
+  await expect(run(handlers, "connect", { profile: "Work", grant }, no())).rejects.toThrow(DECLINED);
+  const again = (await run(handlers, "authorize_program", { program: "Piloto", profile: "Work" }, testCall())).replace("grant ", "");
+  expect(grants.get()).toHaveLength(1);
+  await run(handlers, "revoke_programs", {}, testCall());
+  await expect(run(handlers, "connect", { profile: "Work", grant: again }, no())).rejects.toThrow(DECLINED);
+});
+
+it("com autorização, a senha que falta ainda é pedida na janela", async () => {
+  await run(handlers, "create_profile", { name: "Work", gateway: "a.example.com", auth: "password", username: "ana" }, testCall());
+  const grant = (await run(handlers, "authorize_program", { program: "Piloto", profile: "Work" }, testCall())).replace("grant ", "");
+  await expect(run(handlers, "connect", { grant }, testCall(() => null))).rejects.toThrow(DECLINED);
+  db.secrets = true;
+  expect(await run(handlers, "connect", { grant }, testCall(() => null))).toContain("10.0.0.2");
 });

@@ -6,6 +6,7 @@ import { tr } from "../lib/i18n";
 import { applyFix } from "../lib/fix";
 import { idleStatus, useApp } from "../state/store";
 import { absolute, find, restore, show, undoLast, type Args, type Call, type Handler } from "./bridge";
+import { authorize, MAX_PER_HOUR, revoke, use } from "./grants";
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const profileOf = async (wanted: string) => find(await api.listProfiles(), wanted, (p) => [p.id, p.name], "profile");
@@ -171,14 +172,13 @@ async function connect(args: Args, call: Call): Promise<string> {
   if (p.auth === "certificate") fields.push({ key: "passphrase", label: saved.passphrase ? tr("Senha da chave (vazio usa a guardada)", "Key passphrase (empty uses the saved one)") : tr("Senha da chave, se tiver", "Key passphrase, if it has one"), secret: true, optional: true });
   if (p.ask_otp && p.auth !== "saml") fields.push({ key: "otp", label: tr("Código de verificação", "Verification code") });
   useApp.getState().select(p.id);
-  const typed: Credentials = await call.ask(
-    tr(`Conectar à VPN "${p.name}"?`, `Connect to the VPN "${p.name}"?`),
-    [`${p.host}:${p.port}`],
-    tr("Conectar", "Connect"),
-    fields,
-  );
+  // Falta algo que só a pessoa sabe? Então ela é perguntada mesmo com autorização.
+  const by = fields.every((f) => f.optional) ? await use(args.grant, p) : null;
+  const typed: Credentials = by
+    ? {}
+    : await call.ask(tr(`Conectar à VPN "${p.name}"?`, `Connect to the VPN "${p.name}"?`), [`${p.host}:${p.port}`], tr("Conectar", "Connect"), fields);
   await api.connect(p.id, { ...typed, remember: true });
-  call.done(tr(`Conexão com "${p.name}" iniciada`, `Connection to "${p.name}" started`));
+  call.done(tr(`Conexão com "${p.name}" iniciada${by ? ` por ${by}` : ""}`, `Connection to "${p.name}" started${by ? ` by ${by}` : ""}`));
   await settle(p.id, args.wait_seconds ?? 180, call);
   const after = await statusOf(p.id);
   const hint = after.untrusted_digest
@@ -186,10 +186,34 @@ async function connect(args: Args, call: Call): Promise<string> {
     : after.state === "waiting_login"
       ? "\nWaiting for the user to finish the login in the browser. Use view_status later."
       : "";
-  return (await status(p.id)) + hint;
+  return (await status(p.id)) + hint + (args.grant && !by ? "\nThe grant was not accepted, so the user was asked. Use authorize_program to get another one." : "");
 }
 
 export const handlers: Record<string, Handler> = {
+  authorize_program: async (args, call) => {
+    const program = args.program.trim();
+    if (!program) throw new Error("give the name of the program");
+    const p = await profileOf(args.profile);
+    await call.confirm(
+      tr(`Deixar "${program}" conectar à VPN sem confirmar?`, `Let "${program}" connect to the VPN without confirming?`),
+      [
+        `${p.name}, ${p.host}:${p.port}`,
+        tr(`Até ${MAX_PER_HOUR} vezes por hora. Se a configuração mudar, volta a perguntar.`, `Up to ${MAX_PER_HOUR} times per hour. If the settings change, it asks again.`),
+        tr("Para retirar: botão Claude.", "To take it back: Claude button."),
+      ],
+      tr("Autorizar", "Allow"),
+    );
+    const code = await authorize(program, p.name, p);
+    call.done(tr(`"${program}" autorizado: ${p.name}`, `"${program}" allowed: ${p.name}`));
+    return `grant ${code}`;
+  },
+
+  revoke_programs: async (args, call) => {
+    const n = revoke(args.program);
+    if (n) call.done(tr(`${n} ${n === 1 ? "autorização retirada" : "autorizações retiradas"}`, `${n} ${n === 1 ? "permission" : "permissions"} removed`));
+    return `revoked ${n}`;
+  },
+
   view_status: () => status(),
 
   list_profiles: async () => {

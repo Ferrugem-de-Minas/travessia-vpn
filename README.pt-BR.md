@@ -145,6 +145,8 @@ só pedir: "conecte na VPN do escritório e me avise quando estiver no ar".
   preferências.
 - **Espera a sua confirmação na janela da Travessia:** conectar, desconectar, confiar num certificado, exportar e
   excluir perfis.
+- **Autorizar um programa seu:** outro programa pode pedir para conectar uma VPN sem confirmar cada vez. Você confirma uma vez,
+  para aquele perfil como está, e retira quando quiser no botão **Claude**. Senha, código ou login no navegador que faltar continua com você.
 - **Senhas e códigos de verificação são digitados na janela do app**, nunca na conversa.
 - Conectar ou desconectar pode interromper a internet, e a conversa com o Claude junto.
 - O botão **Claude** mostra o que foi feito, com **Desfazer** para o pedido inteiro. O que você mudou depois fica
